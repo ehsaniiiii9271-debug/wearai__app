@@ -1,0 +1,14 @@
+{
+  "name": "fitai-backend",
+  "version": "1.0.0",
+  "description": "Secure backend for FitAI using Cloudflare Workers",
+  "main": "src/worker.js",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "wrangler": "^3.0.0"
+  }
+}

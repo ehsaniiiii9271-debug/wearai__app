@@ -1,0 +1,55 @@
+<resources>
+    <string name="app_name">wearAi</string>
+    <string name="onboarding_title">مرحبًا بك في wearAi</string>
+    <string name="onboarding_desc">جرب الملابس افتراضيًا باستخدام قوة الذكاء الاصطناعي.</string>
+    <string name="onboarding_next">التالي</string>
+    <string name="onboarding_get_started">ابدأ الآن</string>
+    
+    <string name="auth_signup_title">إنشاء حساب</string>
+    <string name="auth_name_hint">الاسم الكامل</string>
+    <string name="auth_email_hint">البريد الإلكتروني</string>
+    <string name="auth_phone_hint">رقم الهاتف</string>
+    <string name="auth_send_code">إرسال الرمز</string>
+    <string name="auth_verify_title">التحقق من الهاتف</string>
+    <string name="auth_code_hint">رمز مكون من 6 أرقام</string>
+    <string name="auth_verify_btn">تحقق</string>
+    
+    <string name="home_title">wearAi</string>
+    <string name="home_new_tryon">تجربة جديدة</string>
+    <string name="home_history">سجلك</string>
+    <string name="home_free_uses_left">تبقي %d من 7 تجارب مجانية</string>
+    
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_dark_mode">الوضع الداكن</string>
+    <string name="settings_dark_mode_desc">التبديل بين المظهر الفاتح والداكن</string>
+    <string name="settings_language">لغة التطبيق</string>
+    <string name="settings_language_desc">اختر لغتك المفضلة</string>
+    <string name="settings_contact_us">اتصل بنا</string>
+    <string name="settings_logout">تسجيل الخروج</string>
+
+    <!-- Paywall -->
+    <string name="paywall_header">WEARAI بلس المميز</string>
+    <string name="paywall_headline">افتح استوديو الأزياء الكامل الخاص بك</string>
+    <string name="paywall_subheadline">احصل على إمكانيات تنسيق غير محدودة، ومقاسات ممتازة، وتنسيق افتراضي بلا حدود.</string>
+    <string name="paywall_tab_buyer">مشترٍ</string>
+    <string name="paywall_tab_business">للأعمال</string>
+    <string name="paywall_feature_unlimited_previews">معاينات تجربة افتراضية بالذكاء الاصطناعي غير محدودة</string>
+    <string name="paywall_feature_ultra_high_res">نتائج مخرجات فائقة الدقة والوضوح</string>
+    <string name="paywall_feature_priority_queue">أولوية فائقة السرعة في قائمة انتظار الخادم</string>
+    <string name="paywall_feature_save_unlimited">حفظ عدد لا نهائي من الإطلالات في سجل أسلوبك</string>
+    <string name="paywall_feature_generate_codes">إنشاء رموز ممتازة للعملاء</string>
+    <string name="paywall_feature_bulk_apis">واجهات تجربة متعددة بالجملة (قريبًا)</string>
+    <string name="paywall_feature_account_manager">مدير حساب مخصص</string>
+    <string name="paywall_feature_custom_branding">دمج العلامة التجارية الخاصة بك</string>
+    <string name="paywall_business_photo_plans">باقات صور الأعمال</string>
+    <string name="paywall_have_referral_code">هل لديك رمز دعوة؟</string>
+    <string name="paywall_enter_code">أدخل الرمز</string>
+    <string name="paywall_redeem">استخدام الرمز</string>
+    <string name="paywall_not_now">ليس الآن، الاستمرار بالوصول المجاني</string>
+    <string name="paywall_buy_credits">شراء الرصيد</string>
+    <string name="paywall_login_to_buy">تسجيل الدخول لشراء الرصيد</string>
+    <string name="paywall_must_be_logged_in">يجب أن تكون مسجلاً للدخول للمتابعة إلى الدفع.</string>
+    <string name="paywall_manual_crypto_title">الدفع اليدوي بالعملات الرقمية</string>
+    <string name="paywall_manual_crypto_desc">يرجى إرسال المبلغ المحدد بالضبط بـ USDT (TRC20) إلى هذا العنوان:</string>
+    <string name="paywall_copy_address">نسخ العنوان</string>
+</resources>

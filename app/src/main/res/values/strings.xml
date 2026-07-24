@@ -1,0 +1,112 @@
+<resources>
+    <string name="app_name">wearAi</string>
+    
+    <!-- Onboarding -->
+    <string name="onboarding_title">Welcome to wearAi</string>
+    <string name="onboarding_desc">Try on clothes virtually using the power of AI.</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_get_started">Get Started</string>
+
+    <!-- Auth -->
+    <string name="auth_signup_title">Create Account</string>
+    <string name="auth_name_hint">Full Name</string>
+    <string name="auth_email_hint">Email Address</string>
+    <string name="auth_phone_hint">Phone Number</string>
+    <string name="auth_send_code">Send Code</string>
+    <string name="auth_verify_title">Verify Phone</string>
+    <string name="auth_code_hint">6-digit Code</string>
+    <string name="auth_verify_btn">Verify</string>
+    <string name="auth_error_invalid_phone">Invalid phone number</string>
+    <string name="auth_error_invalid_code">Invalid code</string>
+
+    <!-- Home -->
+    <string name="home_title">wearAi</string>
+    <string name="home_new_tryon">New Try-On</string>
+    <string name="home_history">Your History</string>
+    <string name="home_free_uses_left">%d of 7 free try-ons remaining</string>
+
+    <!-- Try-On -->
+    <string name="tryon_step1_title">Upload Your Photo</string>
+    <string name="tryon_step2_title">Upload Clothing</string>
+    <string name="tryon_select_gallery">Choose from Gallery</string>
+    <string name="tryon_take_photo">Take a Photo</string>
+    <string name="tryon_generate">Generate Preview</string>
+    <string name="tryon_processing">AI is weaving the fabric...</string>
+    <string name="tryon_result_title">Your Preview</string>
+    <string name="tryon_save">Save</string>
+    <string name="tryon_share">Share</string>
+    <string name="tryon_try_another">Try Another</string>
+
+    <!-- Paywall -->
+    <string name="paywall_title">Unlock wearAi Pro</string>
+    <string name="paywall_desc">You\'ve used all your free try-ons. Subscribe for unlimited access.</string>
+    <string name="paywall_monthly">$9.99 / month</string>
+    <string name="paywall_yearly">$49.99 / year</string>
+    <string name="paywall_subscribe">Subscribe Now</string>
+    <string name="paywall_header">WEARAI PREMIUM</string>
+    <string name="paywall_headline">Unlock Your Complete Fashion Studio</string>
+    <string name="paywall_subheadline">Gain unrestricted styling capabilities, premium fits, and limitless virtual styling.</string>
+    <string name="paywall_tab_buyer">Buyer</string>
+    <string name="paywall_tab_business">For Business</string>
+    <string name="paywall_feature_unlimited_previews">Unlimited AI virtual try-on previews</string>
+    <string name="paywall_feature_ultra_high_res">Ultra-high resolution output results</string>
+    <string name="paywall_feature_priority_queue">Lightning-fast priority server queueing</string>
+    <string name="paywall_feature_save_unlimited">Save unlimited outfits to your style log</string>
+    <string name="paywall_feature_generate_codes">Generate Premium Codes for customers</string>
+    <string name="paywall_feature_bulk_apis">Bulk try-on generation APIs (Coming Soon)</string>
+    <string name="paywall_feature_account_manager">Dedicated Account Manager</string>
+    <string name="paywall_feature_custom_branding">Custom branding integration</string>
+    <string name="paywall_business_photo_plans">Business Photo Plans</string>
+    <string name="paywall_have_referral_code">Have a referral code?</string>
+    <string name="paywall_enter_code">Enter Code</string>
+    <string name="paywall_redeem">Redeem</string>
+    <string name="paywall_not_now">NOT NOW, KEEP FREE ACCESS</string>
+    <string name="paywall_buy_credits">BUY CREDITS</string>
+    <string name="paywall_login_to_buy">LOG IN TO BUY CREDITS</string>
+    <string name="paywall_must_be_logged_in">You must be logged in to proceed with payment.</string>
+    <string name="paywall_manual_crypto_title">Manual Crypto Payment</string>
+    <string name="paywall_manual_crypto_desc">Please send the exact amount in USDT (TRC20) to this address:</string>
+    <string name="paywall_copy_address">Copy Address</string>
+
+    <!-- Settings -->
+    <string name="settings_title">SETTINGS</string>
+    <string name="settings_dark_mode">Dark Mode</string>
+    <string name="settings_dark_mode_desc">Switch between light and dark theme</string>
+    <string name="settings_language">App Language</string>
+    <string name="settings_language_desc">Select your preferred language</string>
+    <string name="settings_contact_us">Contact Us</string>
+    <string name="settings_logout">LOG OUT</string>
+
+    <!-- Signature Wall -->
+    <string name="sig_wall_btn_title">✍️ Signature on the wearAi Wall</string>
+    <string name="sig_wall_title">Signature on the wearAi Wall</string>
+    <string name="sig_wall_title_fa">امضا روی دیوار wearAi</string>
+    <string name="sig_wall_placeholder">@ page ID (e.g. brand_name)</string>
+    <string name="sig_wall_placeholder_fa">آیدی صفحه (مثال: brand_name)</string>
+    <string name="sig_wall_choose_frame">Choose Frame Image</string>
+    <string name="sig_wall_choose_frame_fa">انتخاب تصویر فریم</string>
+    <string name="sig_wall_frame_selected">Frame Image Selected ✅</string>
+    <string name="sig_wall_frame_selected_fa">تصویر فریم انتخاب شد ✅</string>
+    <string name="sig_wall_clear">Clear</string>
+    <string name="sig_wall_clear_fa">پاک کردن</string>
+    <string name="sig_wall_confirm">Confirm Signature</string>
+    <string name="sig_wall_confirm_fa">تایید امضا</string>
+    <string name="sig_wall_err_inappropriate">Inappropriate image - please upload your product (shoe, bag)</string>
+    <string name="sig_wall_err_inappropriate_fa">تصویر نامناسب - لطفا تصویر محصول خود را آپلود کنید (کفش، کیف)</string>
+    <string name="sig_wall_err_empty_sig">Please draw your signature first!</string>
+    <string name="sig_wall_err_empty_sig_fa">لطفا ابتدا امضای خود را ترسیم کنید!</string>
+    <string name="sig_wall_err_empty_page">Please enter @ page ID</string>
+    <string name="sig_wall_err_empty_page_fa">لطفا آیدی صفحه را وارد کنید</string>
+    <string name="sig_wall_vip_title">VIP Frame - $1,000</string>
+    <string name="sig_wall_vip_title_fa">فریم وی‌آی‌پی - ۱,۰۰۰ دلار</string>
+    <string name="sig_wall_vip_desc">Your frame becomes your product shape (shoe, bag...). Visible from distance on wall, glowing gold border. Stands out among standard frames.</string>
+    <string name="sig_wall_vip_desc_fa">فریم شما به شکل محصول شما (کفش، کیف...) در می‌آید. از فاصله دور روی دیوار قابل مشاهده است، با مرز طلایی درخشان. در میان فریم‌های استاندارد برجسته می‌شود.</string>
+    <string name="sig_wall_super_vip_title">Super VIP Billboard - $10,000</string>
+    <string name="sig_wall_super_vip_title_fa">بیلبورد سوپر وی‌آی‌پی - ۱۰,۰۰۰ دلار</string>
+    <string name="sig_wall_super_vip_desc">VIP benefits + clickable frame linking to your store + analytics (e.g. 12.4k visits from wall). Direct advertising to all wall visitors.</string>
+    <string name="sig_wall_super_vip_desc_fa">مزایای وی‌آی‌پی + فریم قابل کلیک با لینک به فروشگاه شما + آنالیتیکس (مثلا ۱۲.۴ هزار بازدید از دیوار). تبلیغات مستقیم برای تمام بازدیدکنندگان دیوار.</string>
+    <string name="sig_wall_saving">Saving signature...</string>
+    <string name="sig_wall_saving_fa">در حال ذخیره امضا...</string>
+    <string name="sig_wall_success">Signature uploaded successfully!</string>
+    <string name="sig_wall_success_fa">امضا با موفقیت آپلود شد!</string>
+</resources>

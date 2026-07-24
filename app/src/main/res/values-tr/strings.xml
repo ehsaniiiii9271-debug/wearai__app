@@ -1,0 +1,55 @@
+<resources>
+    <string name="app_name">wearAi</string>
+    <string name="onboarding_title">wearAi\'ye Hoş Geldiniz</string>
+    <string name="onboarding_desc">Yapay zeka ile kıyafetleri sanal olarak deneyin.</string>
+    <string name="onboarding_next">İleri</string>
+    <string name="onboarding_get_started">Başlayın</string>
+    
+    <string name="auth_signup_title">Hesap Oluştur</string>
+    <string name="auth_name_hint">Ad Soyad</string>
+    <string name="auth_email_hint">E-posta Adresi</string>
+    <string name="auth_phone_hint">Telefon Numarası</string>
+    <string name="auth_send_code">Kodu Gönder</string>
+    <string name="auth_verify_title">Telefonu Doğrula</string>
+    <string name="auth_code_hint">6 Haneli Kod</string>
+    <string name="auth_verify_btn">Doğrula</string>
+    
+    <string name="home_title">wearAi</string>
+    <string name="home_new_tryon">Yeni Deneme</string>
+    <string name="home_history">Geçmişiniz</string>
+    <string name="home_free_uses_left">Kalan ücretsiz deneme: %d / 7</string>
+    
+    <string name="settings_title">AYARLAR</string>
+    <string name="settings_dark_mode">Karanlık Mod</string>
+    <string name="settings_dark_mode_desc">Açık ve karanlık tema arasında geçiş yapın</string>
+    <string name="settings_language">Uygulama Dili</string>
+    <string name="settings_language_desc">Tercih ettiğiniz dili seçin</string>
+    <string name="settings_contact_us">Bize Ulaşın</string>
+    <string name="settings_logout">ÇIKIŞ YAP</string>
+
+    <!-- Paywall -->
+    <string name="paywall_header">WEARAI PREMIUM</string>
+    <string name="paywall_headline">Tam Moda Stüdyonuzun Kilidini Açın</string>
+    <string name="paywall_subheadline">Sınırsız stil yetenekleri, premium kalıplar ve sınırsız sanal stil elde edin.</string>
+    <string name="paywall_tab_buyer">Müşteri</string>
+    <string name="paywall_tab_business">İşletmeler İçin</string>
+    <string name="paywall_feature_unlimited_previews">Sınırsız YZ sanal deneme önizlemeleri</string>
+    <string name="paywall_feature_ultra_high_res">Ultra yüksek çözünürlüklü sonuçlar</string>
+    <string name="paywall_feature_priority_queue">Işık hızında öncelikli sunucu sırası</string>
+    <string name="paywall_feature_save_unlimited">Stil günlüğünüze sınırsız kıyafet kaydedin</string>
+    <string name="paywall_feature_generate_codes">Müşteriler için Premium Kodlar oluşturun</string>
+    <string name="paywall_feature_bulk_apis">Toplu deneme oluşturma API\'leri (Yakında)</string>
+    <string name="paywall_feature_account_manager">Özel Müşteri Temsilcisi</string>
+    <string name="paywall_feature_custom_branding">Özel marka entegrasyonu</string>
+    <string name="paywall_business_photo_plans">Kurumsal Fotoğraf Paketleri</string>
+    <string name="paywall_have_referral_code">Referans kodunuz var mı?</string>
+    <string name="paywall_enter_code">Kodu Girin</string>
+    <string name="paywall_redeem">Kullan</string>
+    <string name="paywall_not_now">ŞİMDİ DEĞİL, ÜCRETSİZ ERİŞİMİ SÜRDÜR</string>
+    <string name="paywall_buy_credits">KREDİ SATIN AL</string>
+    <string name="paywall_login_to_buy">KREDİ SATIN ALMAK İÇİN GİRİŞ YAPIN</string>
+    <string name="paywall_must_be_logged_in">Ödeme işlemine devam etmek için giriş yapmalısınız.</string>
+    <string name="paywall_manual_crypto_title">Manuel Kripto Ödeme</string>
+    <string name="paywall_manual_crypto_desc">Lütfen tam tutarı USDT (TRC20) olarak bu adrese gönderin:</string>
+    <string name="paywall_copy_address">Adresi Kopyala</string>
+</resources>

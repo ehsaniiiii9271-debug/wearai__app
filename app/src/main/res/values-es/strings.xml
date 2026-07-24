@@ -1,0 +1,55 @@
+<resources>
+    <string name="app_name">wearAi</string>
+    <string name="onboarding_title">Bienvenido a wearAi</string>
+    <string name="onboarding_desc">Pruébate ropa virtualmente con el poder de la IA.</string>
+    <string name="onboarding_next">Siguiente</string>
+    <string name="onboarding_get_started">Empezar</string>
+    
+    <string name="auth_signup_title">Crear Cuenta</string>
+    <string name="auth_name_hint">Nombre Completo</string>
+    <string name="auth_email_hint">Correo Electrónico</string>
+    <string name="auth_phone_hint">Número de Teléfono</string>
+    <string name="auth_send_code">Enviar Código</string>
+    <string name="auth_verify_title">Verificar Teléfono</string>
+    <string name="auth_code_hint">Código de 6 dígitos</string>
+    <string name="auth_verify_btn">Verificar</string>
+    
+    <string name="home_title">wearAi</string>
+    <string name="home_new_tryon">Nueva Prueba</string>
+    <string name="home_history">Tu Historial</string>
+    <string name="home_free_uses_left">%d de 7 pruebas gratis restantes</string>
+    
+    <string name="settings_title">AJUSTES</string>
+    <string name="settings_dark_mode">Modo Oscuro</string>
+    <string name="settings_dark_mode_desc">Cambiar entre tema claro y oscuro</string>
+    <string name="settings_language">Idioma de la aplicación</string>
+    <string name="settings_language_desc">Selecciona tu idioma preferido</string>
+    <string name="settings_contact_us">Contáctanos</string>
+    <string name="settings_logout">CERRAR SESIÓN</string>
+
+    <!-- Paywall -->
+    <string name="paywall_header">WEARAI PREMIUM</string>
+    <string name="paywall_headline">Desbloquea tu estudio de moda completo</string>
+    <string name="paywall_subheadline">Obtén capacidades de estilo ilimitadas, ajustes premium y estilismo virtual sin límites.</string>
+    <string name="paywall_tab_buyer">Comprador</string>
+    <string name="paywall_tab_business">Para Empresas</string>
+    <string name="paywall_feature_unlimited_previews">Vista previa de prueba virtual ilimitada con IA</string>
+    <string name="paywall_feature_ultra_high_res">Resultados de salida en ultra alta resolución</string>
+    <string name="paywall_feature_priority_queue">Cola de servidor prioritaria ultrarrápida</string>
+    <string name="paywall_feature_save_unlimited">Guarda atuendos ilimitados en tu registro de estilo</string>
+    <string name="paywall_feature_generate_codes">Genera códigos premium para clientes</string>
+    <string name="paywall_feature_bulk_apis">APIs de prueba masiva (Próximamente)</string>
+    <string name="paywall_feature_account_manager">Administrador de cuenta dedicado</string>
+    <string name="paywall_feature_custom_branding">Integración de marca personalizada</string>
+    <string name="paywall_business_photo_plans">Planes de fotos comerciales</string>
+    <string name="paywall_have_referral_code">¿Tienes un código de referencia?</string>
+    <string name="paywall_enter_code">Ingresar código</string>
+    <string name="paywall_redeem">Canjear</string>
+    <string name="paywall_not_now">AHORA NO, MANTENER ACCESO GRATUITO</string>
+    <string name="paywall_buy_credits">COMPRAR CRÉDITOS</string>
+    <string name="paywall_login_to_buy">INICIA SESIÓN PARA COMPRAR CRÉDITOS</string>
+    <string name="paywall_must_be_logged_in">Debes iniciar sesión para proceder con el pago.</string>
+    <string name="paywall_manual_crypto_title">Pago manual con criptomonedas</string>
+    <string name="paywall_manual_crypto_desc">Por favor envía la cantidad exacta en USDT (TRC20) a esta dirección:</string>
+    <string name="paywall_copy_address">Copiar dirección</string>
+</resources>
