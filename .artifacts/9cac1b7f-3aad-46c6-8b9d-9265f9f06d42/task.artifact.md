@@ -1,0 +1,3 @@
+- [ ] Update `app/build.gradle.kts` with SDK 35 and signing optimizations
+- [ ] Update `proguard-rules.pro` to remove logs and improve obfuscation
+- [ ] Verify build via Gradle
