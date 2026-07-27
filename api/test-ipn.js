@@ -13,35 +13,51 @@ if (!admin.apps.length) {
 
 module.exports = async (req, res) => {
     const result = {};
-
     try {
         const db = admin.firestore();
-        const testUid = "TEST_UID_123";
-        const testOrderId = "TEST_ORD_" + Date.now();
-        const creditsToAdd = 10;
+        const queryOrderId = req.query.order_id;
 
-        // 1) ساخت order جعلی (دقیقاً شبیه کاری که index.js بعداً خواهد کرد)
-        await db.collection('orders').doc(testOrderId).set({
-            orderId: testOrderId,
-            uid: testUid,
-            packId: "pack_1",
-            creditsToAdd: creditsToAdd,
-            amount: "20",
-            status: "pending",
-            credited: false,
-            createdAt: admin.firestore.FieldValue.serverTimestamp()
-        });
-        result.step1_create_order = "OK (" + testOrderId + ")";
+        let testOrderId;
+        let creditsToAdd = 10;
+        let testUid = "TEST_UID_123";
 
-        // 2) خواندن credits فروشنده قبل از پرداخت
+        if (queryOrderId) {
+            // حالت A: یک سفارش موجود را تأیید کن
+            testOrderId = queryOrderId;
+            const orderSnap = await db.collection('orders').doc(testOrderId).get();
+            if (!orderSnap.exists) {
+                return res.status(200).json({ error: "order_id not found: " + testOrderId });
+            }
+            const o = orderSnap.data();
+            testUid = o.uid;
+            creditsToAdd = o.creditsToAdd || 0;
+            result.mode = "confirm existing order";
+        } else {
+            // حالت B: ساخت سفارش تستی
+            testOrderId = "TEST_ORD_" + Date.now();
+            await db.collection('orders').doc(testOrderId).set({
+                orderId: testOrderId,
+                uid: testUid,
+                packId: "pack_1",
+                creditsToAdd: creditsToAdd,
+                amount: "20",
+                status: "pending",
+                credited: false,
+                createdAt: admin.firestore.FieldValue.serverTimestamp()
+            });
+            result.mode = "created test order";
+        }
+
+        result.order_id = testOrderId;
+        result.uid = testUid;
+        result.creditsToAdd = creditsToAdd;
+
         const sellerRef = db.collection('sellers').doc(testUid);
         const beforeSnap = await sellerRef.get();
         const beforeCredits = beforeSnap.exists ? (beforeSnap.data().credits || 0) : 0;
-        result.step2_credits_before = beforeCredits;
+        result.credits_before = beforeCredits;
 
-        // 3) شبیه‌سازی پیام NowPayments با صدا زدن واقعی ipn.js
-        const ipnUrl = "https://wearai-app.vercel.app/api/ipn";
-        const ipnResponse = await axios.post(ipnUrl, {
+        const ipnResp = await axios.post("https://wearai-app.vercel.app/api/ipn", {
             order_id: testOrderId,
             payment_id: "test_pay_" + Date.now(),
             payment_status: "confirmed",
@@ -50,27 +66,21 @@ module.exports = async (req, res) => {
             price_amount: "20",
             price_currency: "usd"
         });
-        result.step3_call_ipn = "OK (HTTP " + ipnResponse.status + ")";
-        result.step3_ipn_response = ipnResponse.data;
+        result.ipn_response = ipnResp.data;
 
-        // 4) خواندن credits فروشنده بعد از پرداخت
         const afterSnap = await sellerRef.get();
         const afterCredits = afterSnap.exists ? (afterSnap.data().credits || 0) : 0;
-        result.step4_credits_after = afterCredits;
+        result.credits_after = afterCredits;
 
-        // 5) بررسی نهایی
         const expected = beforeCredits + creditsToAdd;
-        result.step5_verification = (afterCredits === expected)
+        result.verification = (afterCredits === expected)
             ? "SUCCESS: credits correctly added (" + beforeCredits + " -> " + afterCredits + ")"
             : "FAILED: expected " + expected + " but got " + afterCredits;
 
         return res.status(200).json(result);
-
     } catch (error) {
         result.error = error.message;
-        if (error.response) {
-            result.ipn_error_response = error.response.data;
-        }
+        if (error.response) result.ipn_error = error.response.data;
         return res.status(200).json(result);
     }
 };
