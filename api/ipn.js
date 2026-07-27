@@ -1,55 +1,72 @@
 const admin = require('firebase-admin');
 
-// Initialize Firebase Admin
 if (!admin.apps.length) {
     admin.initializeApp({
         credential: admin.credential.cert({
             projectId: process.env.FIREBASE_PROJECT_ID,
             clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-            privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n')
-        }),
-        databaseURL: process.env.FIREBASE_DATABASE_URL
+            privateKey: (process.env.FIREBASE_PRIVATE_KEY || "").replace(/\\n/g, "\n")
+        })
     });
 }
 
 module.exports = async (req, res) => {
-    // Only accept POST requests
     if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Method not allowed' });
     }
 
     try {
-        const paymentData = req.body;
-        
-        console.log('IPN Received:', JSON.stringify(paymentData));
+        const data = req.body || {};
+        console.log('IPN received:', JSON.stringify(data));
 
-        // NowPayments sends payment status updates
-        const paymentId = paymentData.payment_id;
-        const paymentStatus = paymentData.payment_status;
-        const orderId = paymentData.order_id;
+        const orderId = data.order_id;
+        const status = data.payment_status;
 
-        // Save to Firebase
+        if (!orderId) {
+            return res.status(400).json({ error: 'Missing order_id' });
+        }
+
         const db = admin.firestore();
-        
-        await db.collection('payments').doc(orderId).set({
-            paymentId: paymentId,
-            orderId: orderId,
-            status: paymentStatus,
-            payAmount: paymentData.pay_amount,
-            payCurrency: paymentData.pay_currency,
-            priceAmount: paymentData.price_amount,
-            priceCurrency: paymentData.price_currency,
-            payAddress: paymentData.pay_address,
-            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        const orderRef = db.collection('orders').doc(orderId);
+        const orderSnap = await orderRef.get();
+
+        if (!orderSnap.exists) {
+            return res.status(404).json({ error: 'Order not found: ' + orderId });
+        }
+
+        const order = orderSnap.data();
+
+        // ذخیرهٔ وضعیت پرداخت
+        await orderRef.set({
+            status: status,
+            paymentId: data.payment_id || "",
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        });
+        }, { merge: true });
 
-        console.log(`Payment ${orderId} saved with status: ${paymentStatus}`);
+        // آیا پرداخت موفق است؟
+        const isPaid = (status === 'confirmed' || status === 'finished');
 
-        res.status(200).json({ success: true });
+        if (isPaid && order.credited !== true) {
+            const creditsToAdd = Number(order.creditsToAdd) || 0;
+            const uid = order.uid;
+
+            if (uid && creditsToAdd > 0) {
+                // اضافه کردن اعتبار به seller (به‌صورت atomic و امن)
+                await db.collection('sellers').doc(uid).set({
+                    credits: admin.firestore.FieldValue.increment(creditsToAdd)
+                }, { merge: true });
+
+                // علامت‌گذاری برای جلوگیری از اضافه شدن چندباره
+                await orderRef.set({ credited: true }, { merge: true });
+
+                console.log('Added ' + creditsToAdd + ' credits to seller ' + uid);
+            }
+        }
+
+        return res.status(200).json({ success: true, status: status, credited: isPaid });
 
     } catch (error) {
         console.error('IPN Error:', error.message);
-        res.status(500).json({ error: 'IPN processing failed' });
+        return res.status(500).json({ error: error.message });
     }
 };
