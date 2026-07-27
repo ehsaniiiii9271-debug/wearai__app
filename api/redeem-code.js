@@ -9,7 +9,7 @@ if (!admin.apps.length) {
     });
 }
 
-const FREE_USES_PER_CODE = 5; // هر کد چند پرو رایگان به خریدار می‌دهد (قابل تغییر)
+const FREE_USES_PER_CODE = 5;
 
 module.exports = async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -26,16 +26,15 @@ module.exports = async (req, res) => {
 
         await db.runTransaction(async (tx) => {
             const snap = await tx.get(refRef);
+            const codesSnap = await tx.get(codesRef);
+
             if (!snap.exists) throw new Error('INVALID_CODE');
             const data = snap.data();
             if (data.isUsed === true) throw new Error('ALREADY_USED');
             if (data.creatorUid === buyerUid) throw new Error('OWN_CODE');
 
             tx.update(refRef, { isUsed: true, usedByUid: buyerUid });
-
-            const codesSnap = await tx.get(codesRef);
             if (codesSnap.exists) tx.update(codesRef, { isUsed: true, usedByUid: buyerUid });
-
             tx.set(buyerRef, { freeUsesRemaining: admin.firestore.FieldValue.increment(FREE_USES_PER_CODE) }, { merge: true });
         });
 
