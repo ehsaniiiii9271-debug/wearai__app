@@ -1,6 +1,7 @@
-const axios = require('axios');
-const admin = require('firebase-admin');
+let axios = null;
+try { axios = require('axios'); } catch (e) { console.error('axios require failed:', e.message); }
 
+const admin = require('firebase-admin');
 if (!admin.apps.length) {
     admin.initializeApp({
         credential: admin.credential.cert({
@@ -11,51 +12,47 @@ if (!admin.apps.length) {
     });
 }
 
-// تعداد اعتبار هر پکیج — فقط سرور این را می‌داند (امن)
 // ۱ دلار = ۱ کد
-const PACK_CREDITS = {
-    pack_1: 20,
-    pack_2: 40,
-    pack_3: 70,
-    pack_4: 120
-};
+const PACK_CREDITS = { pack_1: 20, pack_2: 40, pack_3: 70, pack_4: 120 };
 
 module.exports = async (req, res) => {
-    if (req.method !== 'POST') {
-        return res.status(405).json({ error: 'Method not allowed' });
+    // diagnostic: در مرورگر باز کن، حتی اگر axios/env خراب باشد جواب می‌دهد
+    if (req.method === 'GET') {
+        return res.status(200).json({
+            ok: true,
+            fn: 'index',
+            axiosLoaded: !!axios,
+            hasApiKey: !!process.env.NOWPAYMENTS_API_KEY,
+            hasFirebase: !!process.env.FIREBASE_PROJECT_ID
+        });
     }
 
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
     try {
+        if (!axios) return res.status(500).json({ error: 'axios module not available on server' });
         const apikey = process.env.NOWPAYMENTS_API_KEY;
+        if (!apikey) return res.status(500).json({ error: 'NOWPAYMENTS_API_KEY not set in Vercel env' });
+
         const body = req.body || {};
         const orderId = body.order_id;
         const uid = body.uid || "";
         const packId = body.pack_id || "";
         const creditsToAdd = PACK_CREDITS[packId] || 0;
 
-        // 1) ساخت سفارش در Firestore (قبل از NowPayments)
         if (orderId) {
             try {
                 const db = admin.firestore();
                 await db.collection('orders').doc(orderId).set({
-                    orderId: orderId,
-                    uid: uid,
-                    packId: packId,
-                    creditsToAdd: creditsToAdd,
-                    amount: body.price_amount || "",
-                    currency: body.price_currency || "",
-                    status: "pending",
-                    credited: false,
+                    orderId: orderId, uid: uid, packId: packId, creditsToAdd: creditsToAdd,
+                    amount: body.price_amount || "", currency: body.price_currency || "",
+                    status: "pending", credited: false,
                     createdAt: admin.firestore.FieldValue.serverTimestamp()
                 });
-                console.log('Order created:', orderId, 'uid:', uid, 'creditsToAdd:', creditsToAdd);
-            } catch (e) {
-                console.error('Failed to create order:', e.message);
-            }
+            } catch (e) { console.error('order write failed:', e.message); }
         }
 
-        // 2) فرستادن درخواست به NowPayments
-        const requestBody = {
+        const response = await axios.post('https://api.nowpayments.io/v1/payment', {
             price_amount: body.price_amount,
             price_currency: body.price_currency,
             pay_currency: body.pay_currency,
@@ -64,10 +61,11 @@ module.exports = async (req, res) => {
             order_description: "WearAI Credits Purchase",
             is_fixed_rate: false,
             is_fee_paid_by_user: true
-        };
+        }, { headers: { 'x-api-key': apikey, 'Content-Type': 'application/json' } });
 
-        const response = await axios.post(
-            'https://api.nowpayments.io/v1/payment',
-            requestBody,
-            {
-                headers: {
+        res.status(200).json(response.data);
+    } catch (error) {
+        console.error('NowPayments Error:', error.message);
+        res.status(500).json({ error: 'Payment creation failed', details: error.message });
+    }
+};
