@@ -1,5 +1,6 @@
 let axios = null;
 try { axios = require('axios'); } catch (e) { console.error('axios require failed:', e.message); }
+const urlMod = require('url');
 
 const admin = require('firebase-admin');
 if (!admin.apps.length) {
@@ -16,15 +17,36 @@ if (!admin.apps.length) {
 const PACK_CREDITS = { pack_1: 20, pack_2: 40, pack_3: 70, pack_4: 120 };
 
 module.exports = async (req, res) => {
-    // diagnostic: در مرورگر باز کن، حتی اگر axios/env خراب باشد جواب می‌دهد
     if (req.method === 'GET') {
-        return res.status(200).json({
-            ok: true,
-            fn: 'index',
+        const base = {
+            ok: true, fn: 'index',
             axiosLoaded: !!axios,
             hasApiKey: !!process.env.NOWPAYMENTS_API_KEY,
             hasFirebase: !!process.env.FIREBASE_PROJECT_ID
-        });
+        };
+        const parsed = urlMod.parse(req.url || '', true);
+        const isTest = (req.query && req.query.test === '1') || parsed.query.test === '1';
+        if (isTest) {
+            if (!axios) return res.status(200).json({ ...base, test: 'axios missing' });
+            if (!process.env.NOWPAYMENTS_API_KEY) return res.status(200).json({ ...base, test: 'apikey missing' });
+            try {
+                const r = await axios.post('https://api.nowpayments.io/v1/payment', {
+                    price_amount: "1", price_currency: "usd", pay_currency: "usdttrc20",
+                    order_id: "TEST_" + Date.now(),
+                    ipn_callback_url: "https://wearai-app.vercel.app/api/ipn",
+                    order_description: "WearAI diagnostic", is_fixed_rate: false, is_fee_paid_by_user: true
+                }, { headers: { 'x-api-key': process.env.NOWPAYMENTS_API_KEY, 'Content-Type': 'application/json' }, timeout: 8000 });
+                return res.status(200).json({ ...base, test: 'NOWPAYMENTS_OK', sample: r.data });
+            } catch (e) {
+                return res.status(200).json({
+                    ...base, test: 'NOWPAYMENTS_ERROR',
+                    httpStatus: e.response ? e.response.status : null,
+                    npError: e.response ? e.response.data : null,
+                    msg: e.message
+                });
+            }
+        }
+        return res.status(200).json(base);
     }
 
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -61,7 +83,7 @@ module.exports = async (req, res) => {
             order_description: "WearAI Credits Purchase",
             is_fixed_rate: false,
             is_fee_paid_by_user: true
-        }, { headers: { 'x-api-key': apikey, 'Content-Type': 'application/json' } });
+        }, { headers: { 'x-api-key': apikey, 'Content-Type': 'application/json' }, timeout: 8000 });
 
         res.status(200).json(response.data);
     } catch (error) {
