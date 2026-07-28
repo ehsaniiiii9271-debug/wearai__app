@@ -12,10 +12,11 @@ if (!admin.apps.length) {
 }
 
 // تعداد اعتبار هر پکیج — فقط سرور این را می‌داند (امن)
+// ۱ دلار = ۱ کد
 const PACK_CREDITS = {
-    pack_1: 10,
-    pack_2: 25,
-    pack_3: 50,
+    pack_1: 20,
+    pack_2: 40,
+    pack_3: 70,
     pack_4: 120
 };
 
@@ -70,19 +71,3 @@ module.exports = async (req, res) => {
             requestBody,
             {
                 headers: {
-                    'x-api-key': apikey,
-                    'Content-Type': 'application/json'
-                }
-            }
-        );
-
-        res.status(200).json(response.data);
-
-    } catch (error) {
-        console.error('NowPayments Error:', error.message);
-        res.status(500).json({
-            error: 'Payment creation failed',
-            details: error.message
-        });
-    }
-};
