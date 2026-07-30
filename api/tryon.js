@@ -50,7 +50,7 @@ module.exports = async (req, res) => {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                version: 'a6d934a69dab02b4e07e4e6e5e5e5e5e5e5e5e5e',
+                version: 'r8_WaO70kAHPJifVR2G9tPF1eVYI4q9KBj2Mz9c0',
                 input: {
                     person_img: `data:image/jpeg;base64,${personImageBase64}`,
                     cloth_img: `data:image/jpeg;base64,${clothingImageBase64}`,
