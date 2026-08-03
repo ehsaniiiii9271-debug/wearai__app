@@ -9,7 +9,7 @@ if (!admin.apps.length) {
     });
 }
 
-const FREE_USES_PER_CODE = 5;
+const FREE_USES_PER_CODE = 10;
 
 module.exports = async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
