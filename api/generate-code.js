@@ -36,7 +36,18 @@ module.exports = async (req, res) => {
 
         const db = admin.firestore();
         const sellerRef = db.collection('sellers').doc(uid);
-        const code = makeCode();
+
+// Generate a unique code
+let code;
+while (true) {
+    code = makeCode();
+
+    const exists = await db.collection("referral_codes").doc(code).get();
+
+    if (!exists.exists) {
+        break;
+    }
+}
 
         // Atomic: check credits -> write both collections -> deduct 1 credit
         await db.runTransaction(async (tx) => {
