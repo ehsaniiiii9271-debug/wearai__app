@@ -1,4 +1,0 @@
-name = "wearai"
-client_id = "123"
-application_url = "https://wearai-app.vercel.app"
-embedded = true
