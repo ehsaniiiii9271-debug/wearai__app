@@ -12,7 +12,7 @@ module.exports = async (req, res) => {
     let rawCloth = body.clothingPhotosBase64 ? body.clothingPhotosBase64[0] : (body.clothingImage || body.cloth);
 
     if (!rawPerson || !rawCloth) {
-      return res.status(200).json({ success: false, error: 'عکس‌ها ارسال نشدند.' });
+      return res.status(200).json({ success: false, error: 'تصاویر ارسال نشدند.' });
     }
 
     const REPLICATE_KEY = (process.env.REPLICATE_API_KEY || '').trim();
@@ -27,14 +27,15 @@ module.exports = async (req, res) => {
     const humanImg = `data:image/jpeg;base64,${clean(rawPerson)}`;
     const garmImg = `data:image/jpeg;base64,${clean(rawCloth)}`;
 
-    // فراخوانی مستقیم جدیدترین نسخه مدل رسمی IDM-VTON
-    const response = await fetch('https://api.replicate.com/v1/models/yisol/idm-vton/predictions', {
+    // ساخت Prediction با شناسه معتبر نسخه فعال IDM-VTON
+    const response = await fetch('https://api.replicate.com/v1/predictions', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${REPLICATE_KEY}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
+        version: 'c35656001fa8bd9e040f317f41ca73a2d110aeee5058524ca4172e393b970acd',
         input: {
           human_img: humanImg,
           garm_img: garmImg,
@@ -51,7 +52,7 @@ module.exports = async (req, res) => {
     if (!response.ok) {
       return res.status(200).json({
         success: false,
-        error: `Replicate API Error: ${pred.detail || JSON.stringify(pred)}`
+        error: `Replicate: ${pred.detail || JSON.stringify(pred)}`
       });
     }
 
@@ -60,7 +61,7 @@ module.exports = async (req, res) => {
       outputUrl = Array.isArray(pred.output) ? pred.output[0] : pred.output;
     } else if (pred.urls?.get) {
       for (let i = 0; i < 35; i++) {
-        await new Promise((r) => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, 2500));
         const check = await fetch(pred.urls.get, {
           headers: { 'Authorization': `Bearer ${REPLICATE_KEY}` }
         });
@@ -83,7 +84,7 @@ module.exports = async (req, res) => {
       return res.status(200).json({ success: false, error: 'زمان پردازش به پایان رسید.' });
     }
 
-    // دانلود و تبدیل عکس نتیجه به Base64
+    // دانلود و تبدیل عکس به Base64
     const imgFetch = await fetch(outputUrl);
     const buffer = await imgFetch.arrayBuffer();
     const resultBase64 = Buffer.from(buffer).toString('base64');
