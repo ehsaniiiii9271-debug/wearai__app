@@ -1,7 +1,7 @@
 {
-  "rewrites": [
-    { "source": "/WearAI.apk", "destination": "/public/WearAI.apk" },
-    { "source": "/(.*).jpg", "destination": "/public/$1.jpg" },
-    { "source": "/", "destination": "/public/index.html" }
-  ]
+  "functions": {
+    "api/*.js": {
+      "maxDuration": 60
+    }
+  }
 }
