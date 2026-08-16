@@ -1,6 +1,7 @@
 package com.example.data
-import kotlinx.coroutines.delay
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.Base64
 import com.example.BuildConfig
 import com.squareup.moshi.JsonClass
@@ -16,6 +17,8 @@ import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 @JsonClass(generateAdapter = true)
@@ -51,9 +54,9 @@ interface GeminiApi {
 
 object GeminiClient {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(120, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
         .build()
 
     private val retrofit = Retrofit.Builder()
@@ -72,141 +75,237 @@ class GeminiService {
         .writeTimeout(120, TimeUnit.SECONDS)
         .build()
 
-    private fun getGeminiKey(): String {
+    private fun stripDataPrefix(base64: String): String {
+        val idx = base64.indexOf("base64,")
+        return if (idx >= 0) base64.substring(idx + 7) else base64
+    }
+
+    private fun resizeBase64Image(base64: String, maxDim: Int = 1024, quality: Int = 85): String {
         return try {
-            val sysEnv = System.getenv("GEMINI_API_KEY")
-            if (!sysEnv.isNullOrEmpty()) return sysEnv
-            
-            val key = BuildConfig.ENV_GEMINI_API_KEY
-            if (key.isNotEmpty() && key != "YOUR_GEMINI_API_KEY") key else BuildConfig.GEMINI_API_KEY
+            val clean = stripDataPrefix(base64)
+            val bytes = Base64.decode(clean, Base64.DEFAULT)
+            val options = BitmapFactory.Options()
+            options.inJustDecodeBounds = true
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            var width = options.outWidth
+            var height = options.outHeight
+            if (width <= 0 || height <= 0) return clean
+
+            var scale = 1.0
+            if (width > maxDim || height > maxDim) {
+                scale = if (width >= height) maxDim.toDouble() / width else maxDim.toDouble() / height
+            }
+
+            if (scale >= 0.999) return clean // no resize needed
+
+            // decode full bitmap
+            val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val newW = (width * scale).toInt()
+            val newH = (height * scale).toInt()
+            val resized = Bitmap.createScaledBitmap(full, newW, newH, true)
+            val baos = ByteArrayOutputStream()
+            resized.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+            val compressed = baos.toByteArray()
+            Base64.encodeToString(compressed, Base64.NO_WRAP)
         } catch (e: Exception) {
+            // If anything fails, return original (without data: prefix)
             try {
-                BuildConfig.GEMINI_API_KEY
+                stripDataPrefix(base64)
             } catch (e2: Exception) {
-                ""
+                base64
             }
         }
     }
 
-    suspend fun generateSdxlPrompt(userPhotoBase64: String, clothingPhotosBase64: List<String>): String {
-        val geminiKey = getGeminiKey()
-        if (geminiKey.isNotEmpty() && geminiKey != "MY_GEMINI_API_KEY") {
-            try {
-                val promptText = """
-                    Analyze these images. The first image is a person. The others are clothing items.
-                    Generate a highly detailed prompt for Flux/SDXL to show this person wearing ALL these clothing items.
-                    Describe the person's features (hair, face, skin) and the clothes (style, color, material).
-                    Professional fashion studio photography, photorealistic, 8k.
-                    ONLY return the final prompt text.
-                """.trimIndent()
-
-                val request = GeminiGenerateContentRequest(
-                    contents = listOf(
-                        GeminiContent(
-                            parts = listOf(
-                                GeminiPart(text = promptText),
-                                GeminiPart(inlineData = GeminiInlineData(mimeType = "image/jpeg", data = userPhotoBase64))
-                            ) + clothingPhotosBase64.map { GeminiPart(inlineData = GeminiInlineData(mimeType = "image/jpeg", data = it)) }
-                        )
-                    )
-                )
-
-                val responseBody = GeminiClient.service.generateContentWithModel(
-                    model = "gemini-2.5-flash",
-                    apiKey = geminiKey,
-                    request = request
-                )
-
-                val jsonString = responseBody.string()
-                val textRegex = """"text"\s*:\s*"([^"]+)"""".toRegex()
-                val match = textRegex.find(jsonString)
-                if (match != null) {
-                    val desc = match.groupValues[1].replace("\\n", " ").replace("\\\"", "\"").replace("\\\\", "\\").trim()
-                    if (desc.isNotEmpty()) return desc
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-        
-        // Fallback to simple description if Gemini fails
-        return "Professional fashion studio photography, realistic portrait of a person wearing stylish clothing, highly detailed, 8k."
-    }
-
-    private suspend fun callGeminiImageGeneration(
+    private suspend fun callGeminiImageGenerationWithRetries(
         model: String,
         apiKey: String,
         userPhotoBase64: String,
-        clothingPhotosBase64: List<String>
+        clothingPhotosBase64: List<String>,
+        maxRetries: Int = 3
     ): String? {
-        val json = org.json.JSONObject()
-        
-        // contents array
-        val contentsArray = org.json.JSONArray()
-        val contentObj = org.json.JSONObject()
-        val partsArray = org.json.JSONArray()
-        
-        // 1. Text prompt
-        val textPart = org.json.JSONObject()
-        textPart.put("text", "This is a virtual try-on request. Dress the person in the first image with the clothing item from the second image. Generate a clean, photorealistic, and highly detailed fashion studio portrait of the person wearing that clothing item.")
-        partsArray.put(textPart)
-        
-        // 2. User image
-        val userImagePart = org.json.JSONObject()
-        val userInlineData = org.json.JSONObject()
-        userInlineData.put("mimeType", "image/jpeg")
-        userInlineData.put("data", userPhotoBase64)
-        userImagePart.put("inlineData", userInlineData)
-        partsArray.put(userImagePart)
-        
-        // 3. Clothing images
-        for (clothBase64 in clothingPhotosBase64) {
-            val clothPart = org.json.JSONObject()
-            val clothInlineData = org.json.JSONObject()
-            clothInlineData.put("mimeType", "image/jpeg")
-            clothInlineData.put("data", clothBase64)
-            clothPart.put("inlineData", clothInlineData)
-            partsArray.put(clothPart)
-        }
-        
-        contentObj.put("parts", partsArray)
-        contentsArray.put(contentObj)
-        json.put("contents", contentsArray)
-        
-        // generationConfig
-        val generationConfig = org.json.JSONObject()
-        
-        // imageConfig
-        val imageConfig = org.json.JSONObject()
-        imageConfig.put("aspectRatio", "3:4")
-        imageConfig.put("imageSize", "1K")
-        generationConfig.put("imageConfig", imageConfig)
-        
-        // responseModalities
-        val responseModalities = org.json.JSONArray()
-        responseModalities.put("TEXT")
-        responseModalities.put("IMAGE")
-        generationConfig.put("responseModalities", responseModalities)
-        
-        json.put("generationConfig", generationConfig)
-        
-        // Request
-        val requestBody = okhttp3.RequestBody.create("application/json".toMediaType(), json.toString())
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-        
-        val request = okhttp3.Request.Builder()
-            .url(url)
-            .post(requestBody)
-            .build()
-            
-        // Execute on Dispatchers.IO
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val response = client.newCall(request).execute()
-            val responseString = response.body?.string() ?: ""
-            if (!response.isSuccessful) {
-                throw Exception("Gemini API error (${response.code}): $responseString")
+        var attempt = 0
+        var lastErr: Exception? = null
+        while (attempt < maxRetries) {
+            attempt++
+            try {
+                // Prepare payload using inlineData parts
+                val json = JSONObject()
+                val contentsArray = org.json.JSONArray()
+                val contentObj = org.json.JSONObject()
+                val partsArray = org.json.JSONArray()
+
+                // 1. Text prompt - concise prompt instructing Gemini/Imagen
+                val promptText = "This is a virtual try-on request. Dress the person in the first image with the clothing items from the subsequent images. Generate a clean, photorealistic, highly-detailed image showing the person wearing the clothes. Return image data in inlineData as base64 JPEG."
+                val textPart = org.json.JSONObject()
+                textPart.put("text", promptText)
+                partsArray.put(textPart)
+
+                // 2. User image (resized)
+                val userClean = resizeBase64Image(userPhotoBase64, 1024)
+                val userImagePart = org.json.JSONObject()
+                val userInlineData = org.json.JSONObject()
+                userInlineData.put("mimeType", "image/jpeg")
+                userInlineData.put("data", userClean)
+                userImagePart.put("inlineData", userInlineData)
+                partsArray.put(userImagePart)
+
+                // 3. Clothing images (resized)
+                for (clothBase64 in clothingPhotosBase64) {
+                    val clothClean = resizeBase64Image(clothBase64, 1024)
+                    val clothPart = org.json.JSONObject()
+                    val clothInlineData = org.json.JSONObject()
+                    clothInlineData.put("mimeType", "image/jpeg")
+                    clothInlineData.put("data", clothClean)
+                    clothPart.put("inlineData", clothInlineData)
+                    partsArray.put(clothPart)
+                }
+
+                contentObj.put("parts", partsArray)
+                contentsArray.put(contentObj)
+                json.put("contents", contentsArray)
+
+                // generationConfig
+                val generationConfig = org.json.JSONObject()
+                val imageConfig = org.json.JSONObject()
+                imageConfig.put("aspectRatio", "3:4")
+                imageConfig.put("imageSize", "1K")
+                generationConfig.put("imageConfig", imageConfig)
+
+                val responseModalities = org.json.JSONArray()
+                responseModalities.put("IMAGE")
+                responseModalities.put("TEXT")
+                generationConfig.put("responseModalities", responseModalities)
+
+                json.put("generationConfig", generationConfig)
+
+                val requestBody = RequestBody.create("application/json".toMediaType(), json.toString())
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+                val request = Request.Builder()
+                    .url(url)
+                    .post(requestBody)
+                    .build()
+
+                val resp = client.newCall(request).execute()
+                val responseString = resp.body?.string() ?: ""
+
+                if (!resp.isSuccessful) {
+                    val code = resp.code
+                    resp.close()
+                    if (code >= 500 && attempt < maxRetries) {
+                        // Server error, retry after backoff
+                        val backoff = 1000L * attempt
+                        kotlinx.coroutines.delay(backoff)
+                        continue
+                    }
+                    throw IOException("Gemini API error ($code): $responseString")
+                }
+
+                // parse response JSON to find inline image data
+                val respJson = org.json.JSONObject(responseString)
+                val candidates = respJson.optJSONArray("candidates")
+                if (candidates != null && candidates.length() > 0) {
+                    val content = candidates.getJSONObject(0).optJSONObject("content")
+                    val parts = content?.optJSONArray("parts")
+                    if (parts != null) {
+                        for (i in 0 until parts.length()) {
+                            val part = parts.getJSONObject(i)
+                            val inlineData = part.optJSONObject("inlineData")
+                            if (inlineData != null) {
+                                val data = inlineData.optString("data")
+                                if (data.isNotEmpty()) {
+                                    return data
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Fallback: sometimes image comes in "image" field or data URIs
+                val imageField = respJson.optString("image", "")
+                if (imageField.isNotEmpty()) return imageField
+
+                throw IOException("Could not find generated image in Gemini response: $responseString")
+            } catch (e: Exception) {
+                lastErr = e
+                // Retry on network errors or server-side errors
+                if (e is IOException || e.message?.contains("Connection closed by peer") == true || (e.message?.contains("500") == true)) {
+                    if (attempt < maxRetries) {
+                        val backoff = 1000L * attempt
+                        kotlinx.coroutines.delay(backoff)
+                        continue
+                    }
+                }
+                break
             }
-            
+        }
+        // if we get here, fail with last error
+        lastErr?.let { throw it }
+        return null
+    }
+
+    suspend fun generateTryOn(
+        userPhotoBase64: String,
+        clothingPhotosBase64: List<String>,
+        apiKeyOverride: String? = null
+    ): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val geminiKey = apiKeyOverride ?: run {
+            val sysEnv = System.getenv("GEMINI_API_KEY")
+            if (!sysEnv.isNullOrEmpty()) sysEnv else BuildConfig.GEMINI_API_KEY
+        }
+
+        if (geminiKey.isNullOrEmpty()) {
+            throw IllegalStateException("GEMINI_API_KEY is not configured")
+        }
+
+        // Prefer imagen/gemini-2.5-flash for image generation. Try imagen first, then gemini-2.5-flash.
+        val imagenModel = "imagen-1"
+        val flashModel = "gemini-2.5-flash"
+
+        // Try imagen (if available) then fallback to gemini-2.5-flash
+        val modelsToTry = listOf(imagenModel, flashModel)
+        var lastErr: Exception? = null
+        for (model in modelsToTry) {
+            try {
+                val result = callGeminiImageGenerationWithRetries(model, geminiKey, userPhotoBase64, clothingPhotosBase64)
+                if (!result.isNullOrEmpty()) return@withContext result
+            } catch (e: Exception) {
+                lastErr = e
+                // try next model
+            }
+        }
+        throw lastErr ?: Exception("Image generation failed for unknown reason")
+    }
+
+    suspend fun generateSdxlPrompt(userPhotoBase64: String, clothingPhotosBase64: List<String>): String {
+        // Keep a lightweight prompt generator using Gemini text API (gemini-2.5) if available
+        val sysEnv = System.getenv("GEMINI_API_KEY")
+        val geminiKey = if (!sysEnv.isNullOrEmpty()) sysEnv else BuildConfig.GEMINI_API_KEY
+        if (geminiKey.isNullOrEmpty()) return "Professional fashion studio photography, realistic portrait of a person wearing stylish clothing, highly detailed, 8k."
+
+        try {
+            // Use Gemini content generate endpoint for text by calling the gemini model with only text part
+            val requestJson = JSONObject()
+            val contentsArray = org.json.JSONArray()
+            val contentObj = org.json.JSONObject()
+            val partsArray = org.json.JSONArray()
+            val promptText = "Analyze these images. The first image is a person. The others are clothing items. Generate a highly detailed prompt for an image model to show this person wearing ALL these clothing items. Describe the person's features (hair, face, skin) and the clothes (style, color, material). Professional fashion studio photography, photorealistic, 8k. ONLY return the final prompt text."
+            val textPart = org.json.JSONObject()
+            textPart.put("text", promptText)
+            partsArray.put(textPart)
+            contentObj.put("parts", partsArray)
+            contentsArray.put(contentObj)
+            requestJson.put("contents", contentsArray)
+
+            val requestBody = RequestBody.create("application/json".toMediaType(), requestJson.toString())
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiKey"
+            val request = Request.Builder().url(url).post(requestBody).build()
+            val resp = client.newCall(request).execute()
+            val responseString = resp.body?.string() ?: ""
+            if (!resp.isSuccessful) {
+                throw IOException("Gemini text API error (${resp.code}): $responseString")
+            }
+            // Try to extract text from candidates
             val respJson = org.json.JSONObject(responseString)
             val candidates = respJson.optJSONArray("candidates")
             if (candidates != null && candidates.length() > 0) {
@@ -215,67 +314,17 @@ class GeminiService {
                 if (parts != null) {
                     for (i in 0 until parts.length()) {
                         val part = parts.getJSONObject(i)
-                        val inlineData = part.optJSONObject("inlineData")
-                        if (inlineData != null) {
-                            val data = inlineData.optString("data")
-                            if (data.isNotEmpty()) {
-                                return@withContext data
-                            }
-                        }
+                        val text = part.optString("text", "").trim()
+                        if (text.isNotEmpty()) return text
                     }
                 }
             }
-            throw Exception("Could not find generated image in Gemini response: $responseString")
-        }
-    }
-
-    suspend fun generateTryOn(
-        userPhotoBase64: String, 
-        clothingPhotosBase64: List<String>,
-        userPhotoUrl: String? = null,
-        clothingPhotoUrls: List<String> = emptyList()
-    ): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        android.util.Log.d("GEMINI_SERVICE", "Compressing images to fit Vercel payload limit...")
-        
-        fun compressB64(originalB64: String): String {
-            return try {
-                val clean = if (originalB64.contains("base64,")) originalB64.substringAfter("base64,") else originalB64
-                val bytes = android.util.Base64.decode(clean, android.util.Base64.DEFAULT)
-                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return clean
-                
-                // ریسایز به حداکثر سایز استاندارد 1024px
-                val maxDim = 1024
-                val ratio = Math.min(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
-                val newWidth = if (ratio < 1f) (bitmap.width * ratio).toInt() else bitmap.width
-                val newHeight = if (ratio < 1f) (bitmap.height * ratio).toInt() else bitmap.height
-                
-                val scaled = if (ratio < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true) else bitmap
-                
-                val stream = java.io.ByteArrayOutputStream()
-                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, stream)
-                val compressedBytes = stream.toByteArray()
-                android.util.Base64.encodeToString(compressedBytes, android.util.Base64.NO_WRAP)
-            } catch (e: Exception) {
-                originalB64
-            }
-        }
-
-        val compressedUserPhoto = compressB64(userPhotoBase64)
-        val compressedClothingPhotos = clothingPhotosBase64.map { compressB64(it) }
-
-        try {
-            val request = com.aistudio.fitmirror.qwertx.data.api.GenerateImageRequest(
-                userPhotoBase64 = compressedUserPhoto,
-                clothingPhotosBase64 = compressedClothingPhotos
-            )
-            val response = com.aistudio.fitmirror.qwertx.data.api.ApiClient.api.generateImage(request)
-            if (response.success && !response.imageBase64.isNullOrEmpty()) {
-                response.imageBase64
-            } else {
-                throw Exception(response.error ?: "خطا در تولید تصویر")
-            }
         } catch (e: Exception) {
-            android.util.Log.e("GEMINI_SERVICE", "Backend try-on failed: ${e.message}", e)
-            throw e
+            // ignore and fallback
         }
+
+        return "Professional fashion studio photography, realistic portrait of a person wearing stylish clothing, highly detailed, 8k."
     }
+
+    suspend fun verifyScreenshot(photoBase64: String): retrofit2.Response<ResponseBody>? = null
+}
