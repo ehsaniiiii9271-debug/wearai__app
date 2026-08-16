@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 
 object ApiClient {
     // Replace with your deployed Cloudflare Worker URL
-    private const val BASE_URL = "https://plain-art-d7b4.hastamesy.workers.dev/"
+    private const val BASE_URL = "https://wearai-app.vercel.app/"
 
     private val authInterceptor = Interceptor { chain ->
         var request = chain.request()
