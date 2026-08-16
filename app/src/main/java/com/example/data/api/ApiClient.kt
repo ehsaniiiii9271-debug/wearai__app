@@ -1,12 +1,10 @@
 package com.example.data.api
 
-import okhttp3.logging.HttpLoggingInterceptor
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.tasks.await
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import com.squareup.moshi.Moshi
@@ -14,13 +12,12 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.util.concurrent.TimeUnit
 
 object ApiClient {
-    // Replace with your deployed Cloudflare Worker URL
+    // آدرس سرور ورسل شما
     private const val BASE_URL = "https://wearai-app.vercel.app/"
 
     private val authInterceptor = Interceptor { chain ->
         var request = chain.request()
         
-        // Fetch the current Firebase user token synchronously
         val user = FirebaseAuth.getInstance().currentUser
         if (user != null) {
             val token = try {
@@ -34,25 +31,18 @@ object ApiClient {
                 request = request.newBuilder()
                     .addHeader("Authorization", "Bearer $token")
                     .build()
-            } else {
-                throw java.io.IOException("Firebase ID token could not be fetched.")
             }
-        } else {
-            throw java.io.IOException("User is not logged in. currentUser is null.")
         }
         
         chain.proceed(request)
     }
 
-    private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
-    }
-
     private val okHttpClient = OkHttpClient.Builder()
-        .addInterceptor(loggingInterceptor)
         .addInterceptor(authInterceptor)
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(120, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val moshi = Moshi.Builder()
