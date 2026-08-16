@@ -1,61 +1,71 @@
 export default async function handler(req, res) {
-  if (req.method!== 'POST') {
-    return res.status(405).json({ error: 'Only POST' });
-  }
+  if (req.method!== 'POST') return res.status(405).json({ error: 'Only POST' });
   try {
-    const body = req.body || {};
-    const personImage = body.personImage || body.userPhotoBase64;
-    const clothingArray = body.clothingPhotosBase64 || (body.clothingImage? [body.clothingImage] : []);
-    const promptText = body.prompt || "Put this clothing on this person, keep face, body shape and background exactly same, photorealistic";
+    const { userPhotoBase64, clothingPhotosBase64, personImage, clothingImage } = req.body || {};
+    const person = personImage || userPhotoBase64;
+    const cloth = clothingPhotosBase64?.[0] || clothingImage || clothingPhotosBase64;
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({ success: false, error: 'GEMINI_API_KEY not set in Vercel' });
-    }
-    if (!personImage) {
-      return res.status(500).json({ success: false, error: 'person image is empty - body mismatch' });
+    if (!person ||!cloth) return res.status(400).json({ success: false, error: 'images missing' });
+
+    const FAL_KEY = process.env.FAL_KEY;
+    if (!FAL_KEY) return res.status(500).json({ success: false, error: 'FAL_KEY not set' });
+
+    // آپلود عکس ها به fal storage (چون fal URL میخواد)
+    async function uploadB64(b64) {
+      const blob = Buffer.from(b64, 'base64');
+      const r = await fetch("https://rest.alpha.fal.ai/storage/upload", {
+        method: "POST",
+        headers: { "Authorization": `Key ${FAL_KEY}`, "Content-Type": "image/jpeg" },
+        body: blob
+      });
+      const j = await r.json();
+      return j.url;
     }
 
-    const parts = [
-      { text: promptText },
-      { inline_data: { mime_type: "image/jpeg", data: personImage } }
-    ];
-    clothingArray.slice(0, 5).forEach(img => {
-      if (img) parts.push({ inline_data: { mime_type: "image/jpeg", data: img } });
+    const personUrl = await uploadB64(person);
+    const clothUrl = await uploadB64(cloth);
+
+    const result = await fetch("https://queue.fal.run/fal-ai/cat-vton", {
+      method: "POST",
+      headers: {
+        "Authorization": `Key ${FAL_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        input: {
+          human_image_url: personUrl,
+          garment_image_url: clothUrl,
+          garment_type: "upper"
+        }
+      })
     });
 
-    const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
-        })
-      }
-    );
+    const data = await result.json();
+    if (!result.ok) return res.status(500).json({ success: false, error: JSON.stringify(data).slice(0,1000) });
 
-    const data = await geminiRes.json();
+    // fal queue هست، باید status رو چک کنیم
+    let imageUrl = data?.response?.image?.url || data?.images?.[0]?.url;
 
-    if (!geminiRes.ok) {
-      return res.status(500).json({ success: false, error: 'Gemini API error: ' + (data.error?.message || JSON.stringify(data)) });
+    // اگه queue داد، 5 ثانیه صبر کن و بگیر
+    if (data.request_id &&!imageUrl) {
+      await new Promise(r => setTimeout(r, 5000));
+      const statusRes = await fetch(`https://queue.fal.run/fal-ai/cat-vton/requests/${data.request_id}/status`, {
+        headers: { "Authorization": `Key ${FAL_KEY}` }
+      });
+      const statusData = await statusRes.json();
+      imageUrl = statusData?.response?.image?.url;
     }
 
-    let imageBase64 = null;
-    const partsRes = data.candidates?.[0]?.content?.parts || [];
-    for (const p of partsRes) {
-      if (p.inlineData?.data) { imageBase64 = p.inlineData.data; break; }
-      if (p.inline_data?.data) { imageBase64 = p.inline_data.data; break; }
-    }
+    if (!imageUrl) return res.status(500).json({ success: false, error: 'No image returned from fal', raw: data });
 
-    if (!imageBase64) {
-      return res.status(500).json({ success: false, error: 'Model returned no image', raw: JSON.stringify(data).slice(0, 1000) });
-    }
+    // دانلود عکس و تبدیل به base64 برای اپ
+    const imgRes = await fetch(imageUrl);
+    const buf = await imgRes.arrayBuffer();
+    const base64 = Buffer.from(buf).toString('base64');
 
-    return res.status(200).json({ success: true, imageBase64: imageBase64 });
+    return res.status(200).json({ success: true, imageBase64: base64 });
 
-  } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+  } catch (e) {
+    return res.status(500).json({ success: false, error: e.message });
   }
 }
