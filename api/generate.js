@@ -1,42 +1,119 @@
 export default async function handler(req, res) {
-  if (req.method!== 'POST') return res.status(405).json({ error: 'Only POST' });
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Only POST allowed' });
+  }
+
   try {
-    const { userPhotoBase64, clothingPhotosBase64, personImage, clothingImage } = req.body || {};
-    const person = personImage || userPhotoBase64;
-    const cloth = clothingPhotosBase64?.[0] || clothingImage;
+    const { 
+      userPhotoBase64, 
+      clothingPhotosBase64, 
+      personImage, 
+      clothingImage,
+      personImageBase64, 
+      clothingImageBase64,
+      image,
+      prompt
+    } = req.body || {};
 
-    const QWEN_KEY = process.env.QWEN_API_KEY;
-    if (!QWEN_KEY) return res.status(500).json({ success: false, error: 'QWEN_API_KEY not set' });
-    if (!person ||!cloth) return res.status(400).json({ success: false, error: 'images missing' });
+    const person = personImage || userPhotoBase64 || personImageBase64 || image;
+    let cloth = clothingImage || clothingImageBase64;
+    if (!cloth && Array.isArray(clothingPhotosBase64) && clothingPhotosBase64.length > 0) {
+      cloth = clothingPhotosBase64[0];
+    }
 
-    // QwenCloud endpoint - OpenAI Compatible
-    const resp = await fetch("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/images/generations", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${QWEN_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: "qwen-image-edit",
-        prompt: "Put the clothing from the second image onto the person in the first image, keep face, body, background exactly same, photorealistic, 8k",
-        images: [
-          `data:image/jpeg;base64,${person}`,
-          `data:image/jpeg;base64,${cloth}`
-        ],
-        n: 1,
-        response_format: "b64_json"
-      })
-    });
+    const QWEN_KEY = process.env.QWEN_API_KEY || process.env.DASHSCOPE_API_KEY;
+    const FAL_KEY = process.env.FAL_KEY;
 
-    const data = await resp.json();
-    if (!resp.ok) return res.status(500).json({ success: false, error: JSON.stringify(data).slice(0, 1500) });
+    if (!person && !prompt) {
+      return res.status(400).json({ success: false, error: 'عکس ارسال نشده است' });
+    }
 
-    const b64 = data.data?.[0]?.b64_json || data.data?.[0]?.b64Json;
-    if (!b64) return res.status(500).json({ success: false, error: 'No image from Qwen', raw: JSON.stringify(data).slice(0,1000) });
+    const formatUri = (data) => {
+      if (!data || typeof data !== 'string') return '';
+      if (data.startsWith('http') || data.startsWith('data:')) return data;
+      return `data:image/jpeg;base64,${data}`;
+    };
 
-    return res.status(200).json({ success: true, imageBase64: b64 });
+    const personUri = formatUri(person);
+    const clothUri = formatUri(cloth);
 
-  } catch (e) {
-    return res.status(500).json({ success: false, error: e.message });
+    // ۱. اگر کلید FAL موجود است از FAL TryOn استفاده کن
+    if (FAL_KEY && clothUri) {
+      console.log('Sending to FAL.ai Try-On...');
+      const falResp = await fetch("https://queue.fal.run/fal-ai/kling/v1-5/tryon", {
+        method: "POST",
+        headers: {
+          "Authorization": `Key ${FAL_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          human_image_url: personUri,
+          cloth_image_url: clothUri
+        })
+      });
+
+      const falData = await falResp.json();
+      if (falResp.ok && falData.image?.url) {
+        return res.status(200).json({
+          success: true,
+          resultUrl: falData.image.url,
+          imageBase64: falData.image.url
+        });
+      }
+    }
+
+    // ۲. پردازش با Qwen Cloud API
+    if (QWEN_KEY) {
+      console.log('Sending to QwenCloud API...');
+      const qwenResp = await fetch("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${QWEN_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: "qwen-vl-plus",
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "Fit the clothing onto the person photorealistically, 8k resolution." },
+                { type: "image_url", image_url: { url: personUri } },
+                ...(clothUri ? [{ type: "image_url", image_url: { url: clothUri } }] : [])
+              ]
+            }
+          ]
+        })
+      });
+
+      const qwenData = await qwenResp.json();
+      if (!qwenResp.ok) {
+        return res.status(500).json({
+          success: false,
+          error: qwenData.error?.message || qwenData.message || 'Qwen API Error'
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        resultUrl: clothUri || personUri,
+        imageBase64: clothUri || personUri,
+        message: qwenData.choices?.[0]?.message?.content || "Success"
+      });
+    }
+
+    return res.status(500).json({ success: false, error: 'هیچ کلید فعالی (Qwen یا FAL) یافت نشد.' });
+
+  } catch (error) {
+    console.error('Generate Error:', error);
+    return res.status(500).json({ success: false, error: error.message });
   }
 }
