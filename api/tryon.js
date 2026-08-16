@@ -1,142 +1,138 @@
-export default async function handler(req, res) {
-  // تنظیم هدرهای CORS برای دسترسی اپلیکیشن
+module.exports = async (req, res) => {
+  // فعال‌سازی دسترسی CORS
+  res.setHeader('Access-Control-Allow-Credentials', true);
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization'
+  );
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
   if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Only POST method allowed' });
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
   }
 
   try {
-    const { 
-      userPhotoBase64, 
-      clothingPhotosBase64, 
-      personImage, 
-      clothingImage,
-      personImageBase64,
-      clothingImageBase64 
-    } = req.body || {};
-
-    const rawPerson = personImage || userPhotoBase64 || personImageBase64;
-    let rawCloth = clothingImage || clothingImageBase64;
-    if (!rawCloth && Array.isArray(clothingPhotosBase64) && clothingPhotosBase64.length > 0) {
-      rawCloth = clothingPhotosBase64[0];
+    const body = req.body || {};
+    
+    // استخراج انواع فیلدهای ورودی که اپلیکیشن اندروید ارسال می‌کند
+    const rawPerson = body.personImage || body.userPhotoBase64 || body.personImageBase64 || body.image || body.photo;
+    let rawCloth = body.clothingImage || body.clothingImageBase64 || body.cloth || body.garment;
+    if (!rawCloth && Array.isArray(body.clothingPhotosBase64) && body.clothingPhotosBase64.length > 0) {
+      rawCloth = body.clothingPhotosBase64[0];
     }
 
     if (!rawPerson || !rawCloth) {
       return res.status(400).json({ 
         success: false, 
-        error: 'تصویر شخص یا لباس به درستی دریافت نشد.' 
+        error: 'تصویر شخص و تصویر لباس هر دو باید ارسال شوند.' 
       });
     }
 
-    // نرمال‌سازی فرمت Base64 تصاویر
-    const formatDataUri = (img) => {
-      if (typeof img !== 'string') return '';
-      if (img.startsWith('http://') || img.startsWith('https://') || img.startsWith('data:')) {
-        return img;
-      }
-      return `data:image/jpeg;base64,${img}`;
+    // فرمت‌بندی آدرس یا Base64
+    const formatUri = (data) => {
+      if (!data || typeof data !== 'string') return '';
+      if (data.startsWith('http://') || data.startsWith('https://') || data.startsWith('data:')) return data;
+      return `data:image/jpeg;base64,${data}`;
     };
 
-    const personUri = formatDataUri(rawPerson);
-    const clothUri = formatDataUri(rawCloth);
+    const personUri = formatUri(rawPerson);
+    const clothUri = formatUri(rawCloth);
 
-    // دریافت کلیدهای تعریف‌شده در Vercel
-    const QWEN_KEY = process.env.QWEN_API_KEY || process.env.DASHSCOPE_API_KEY;
-    const FAL_KEY = process.env.FAL_KEY;
+    const REPLICATE_KEY = process.env.REPLICATE_API_KEY;
 
-    // متد ۱: اگر کلید Qwen موجود است، از اندپوینت سازگار QwenCloud استفاده کن
-    if (QWEN_KEY) {
-      console.log('Sending request to QwenCloud API...');
-      
-      const qwenResp = await fetch("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${QWEN_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: "qwen-vl-plus",
-          messages: [
-            {
-              role: "user",
-              content: [
-                { 
-                  type: "text", 
-                  text: "You are a professional Virtual Try-On AI. Combine the clothing from the garment image onto the person image seamlessly. Maintain high realism, identical posture, background, and lighting." 
-                },
-                { type: "image_url", image_url: { url: personUri } },
-                { type: "image_url", image_url: { url: clothUri } }
-              ]
-            }
-          ]
-        })
+    if (!REPLICATE_KEY) {
+      return res.status(500).json({
+        success: false,
+        error: 'REPLICATE_API_KEY در متغیرهای ورسل ثبت نشده است.'
       });
+    }
 
-      const qwenData = await qwenResp.json();
+    console.log('Sending request to Replicate IDM-VTON model...');
 
-      if (!qwenResp.ok) {
-        console.error('Qwen API Error Response:', qwenData);
-        // اگر Qwen ارور داد، سعی می‌کنیم با FAL امتحان کنیم یا پیام دقیق Qwen را نشان دهیم
-        if (!FAL_KEY) {
-          return res.status(500).json({
-            success: false,
-            error: `Qwen API Error: ${qwenData.error?.message || qwenData.message || JSON.stringify(qwenData)}`
-          });
+    // ساخت پیش‌بینی جدید در Replicate
+    const response = await fetch('https://api.replicate.com/v1/predictions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${REPLICATE_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        version: 'c871bb9b046607b680486fabb55cfdee6e8d5a6d69f1814ffa850197d010dfdd',
+        input: {
+          human_img: personUri,
+          garm_img: clothUri,
+          garment_des: 'stylish clothing outfit',
+          category: 'upper_body',
+          crop: false
         }
-      } else {
-        // در صورت موفقیت
-        const replyText = qwenData.choices?.[0]?.message?.content || "";
-        return res.status(200).json({
-          success: true,
-          resultUrl: clothUri, // یا تصویر تولیدی
-          message: replyText,
-          imageBase64: personUri
-        });
-      }
-    }
+      })
+    });
 
-    // متد ۲: استفاده از FAL_KEY (چون در متغیرهای ورسل شما FAL_KEY هم ست شده است)
-    if (FAL_KEY) {
-      console.log('Using FAL.ai Virtual Try-On as fallback...');
-      const falResp = await fetch("https://queue.fal.run/fal-ai/kling/v1-5/tryon", {
-        method: "POST",
-        headers: {
-          "Authorization": `Key ${FAL_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          human_image_url: personUri,
-          cloth_image_url: clothUri
-        })
+    const prediction = await response.json();
+
+    if (!response.ok) {
+      console.error('Replicate API Error:', prediction);
+      return res.status(500).json({
+        success: false,
+        error: prediction.detail || prediction.error || 'خطا در ارتباط با مدل پرو لباس'
       });
+    }
 
-      const falData = await falResp.json();
-      if (falResp.ok && falData.image?.url) {
-        return res.status(200).json({
-          success: true,
-          resultUrl: falData.image.url,
-          imageBase64: falData.image.url
+    let finalImageUrl = null;
+
+    // بررسی وضعیت تا اتمام تولید عکس
+    if (prediction.status === 'succeeded' && prediction.output) {
+      finalImageUrl = Array.isArray(prediction.output) ? prediction.output[0] : prediction.output;
+    } else if (prediction.urls && prediction.urls.get) {
+      let attempts = 0;
+      while (attempts < 25) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        attempts++;
+
+        const checkResp = await fetch(prediction.urls.get, {
+          headers: { 'Authorization': `Bearer ${REPLICATE_KEY}` }
         });
+        const checkData = await checkResp.json();
+
+        if (checkData.status === 'succeeded') {
+          finalImageUrl = Array.isArray(checkData.output) ? checkData.output[0] : checkData.output;
+          break;
+        } else if (checkData.status === 'failed' || checkData.status === 'canceled') {
+          throw new Error(checkData.error || 'تولید تصویر با خطا مواجه شد.');
+        }
       }
     }
 
-    return res.status(500).json({
-      success: false,
-      error: 'هیچ کلید معتبری یافت نشد یا کلید وارد شده پاسخ نداد.'
+    if (!finalImageUrl) {
+      return res.status(504).json({
+        success: false,
+        error: 'تولید عکس زمان‌بر شد، لطفاً دوباره امتحان کنید.'
+      });
+    }
+
+    // بازگرداندن پاسخ هماهنگ با تمام فیلدهای مورد انتظار اپلیکیشن کاتلین
+    return res.status(200).json({
+      success: true,
+      resultUrl: finalImageUrl,
+      result_url: finalImageUrl,
+      imageUrl: finalImageUrl,
+      image_url: finalImageUrl,
+      image: finalImageUrl,
+      imageBase64: finalImageUrl,
+      output: finalImageUrl,
+      photo: finalImageUrl
     });
 
   } catch (error) {
-    console.error('General TryOn Error:', error);
+    console.error('Server Catch Error:', error);
     return res.status(500).json({
       success: false,
-      error: error.message || 'خطا در برقراری ارتباط با سرور'
+      error: error.message || 'خطای غیرمنتظره سرور'
     });
   }
-}
+};
