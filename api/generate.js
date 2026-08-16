@@ -12,14 +12,14 @@ module.exports = async (req, res) => {
     let rawCloth = body.clothingPhotosBase64 ? body.clothingPhotosBase64[0] : (body.clothingImage || body.cloth);
 
     if (!rawPerson || !rawCloth) {
-      return res.status(400).json({ success: false, error: 'Images missing in request body' });
+      return res.status(200).json({ success: false, error: 'عکس‌ها ارسال نشدند.' });
     }
 
     const REPLICATE_KEY = (process.env.REPLICATE_API_KEY || '').trim();
     if (!REPLICATE_KEY) {
       return res.status(200).json({ 
         success: false, 
-        error: 'REPLICATE_API_KEY is not defined in Vercel Environment Variables.' 
+        error: 'کلید REPLICATE_API_KEY در ورسل تنظیم نشده است.' 
       });
     }
 
@@ -27,21 +27,21 @@ module.exports = async (req, res) => {
     const humanImg = `data:image/jpeg;base64,${clean(rawPerson)}`;
     const garmImg = `data:image/jpeg;base64,${clean(rawCloth)}`;
 
-    // ارسال درخواست به Replicate
-    const response = await fetch('https://api.replicate.com/v1/predictions', {
+    // فراخوانی مستقیم جدیدترین نسخه مدل رسمی IDM-VTON
+    const response = await fetch('https://api.replicate.com/v1/models/yisol/idm-vton/predictions', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${REPLICATE_KEY}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        version: 'c871bb9b046607b680486fabb55cfdee6e8d5a6d69f1814ffa850197d010dfdd',
         input: {
           human_img: humanImg,
           garm_img: garmImg,
-          garment_des: 'clothing',
+          garment_des: 'clothing item',
           category: 'upper_body',
-          crop: false
+          crop: false,
+          steps: 30
         }
       })
     });
@@ -59,7 +59,7 @@ module.exports = async (req, res) => {
     if (pred.status === 'succeeded' && pred.output) {
       outputUrl = Array.isArray(pred.output) ? pred.output[0] : pred.output;
     } else if (pred.urls?.get) {
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 35; i++) {
         await new Promise((r) => setTimeout(r, 2000));
         const check = await fetch(pred.urls.get, {
           headers: { 'Authorization': `Bearer ${REPLICATE_KEY}` }
@@ -73,17 +73,17 @@ module.exports = async (req, res) => {
         if (checkData.status === 'failed') {
           return res.status(200).json({
             success: false,
-            error: `Model Processing Failed: ${checkData.error || 'Unknown error'}`
+            error: `Model Failed: ${checkData.error || 'Failed'}`
           });
         }
       }
     }
 
     if (!outputUrl) {
-      return res.status(200).json({ success: false, error: 'Prediction timed out.' });
+      return res.status(200).json({ success: false, error: 'زمان پردازش به پایان رسید.' });
     }
 
-    // دانلود و تبدیل عکس به Base64
+    // دانلود و تبدیل عکس نتیجه به Base64
     const imgFetch = await fetch(outputUrl);
     const buffer = await imgFetch.arrayBuffer();
     const resultBase64 = Buffer.from(buffer).toString('base64');
@@ -95,6 +95,6 @@ module.exports = async (req, res) => {
     });
 
   } catch (err) {
-    return res.status(200).json({ success: false, error: `Backend Error: ${err.message}` });
+    return res.status(200).json({ success: false, error: `Backend: ${err.message}` });
   }
 };
