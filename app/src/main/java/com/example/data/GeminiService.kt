@@ -235,24 +235,47 @@ class GeminiService {
         userPhotoUrl: String? = null,
         clothingPhotoUrls: List<String> = emptyList()
     ): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        android.util.Log.d("GEMINI_SERVICE", "Starting secure backend generateImage request...")
+        android.util.Log.d("GEMINI_SERVICE", "Compressing images to fit Vercel payload limit...")
+        
+        fun compressB64(originalB64: String): String {
+            return try {
+                val clean = if (originalB64.contains("base64,")) originalB64.substringAfter("base64,") else originalB64
+                val bytes = android.util.Base64.decode(clean, android.util.Base64.DEFAULT)
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return clean
+                
+                // ریسایز به حداکثر سایز استاندارد 1024px
+                val maxDim = 1024
+                val ratio = Math.min(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
+                val newWidth = if (ratio < 1f) (bitmap.width * ratio).toInt() else bitmap.width
+                val newHeight = if (ratio < 1f) (bitmap.height * ratio).toInt() else bitmap.height
+                
+                val scaled = if (ratio < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true) else bitmap
+                
+                val stream = java.io.ByteArrayOutputStream()
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, stream)
+                val compressedBytes = stream.toByteArray()
+                android.util.Base64.encodeToString(compressedBytes, android.util.Base64.NO_WRAP)
+            } catch (e: Exception) {
+                originalB64
+            }
+        }
+
+        val compressedUserPhoto = compressB64(userPhotoBase64)
+        val compressedClothingPhotos = clothingPhotosBase64.map { compressB64(it) }
+
         try {
-            val request = com.example.data.api.GenerateImageRequest(
-                userPhotoBase64 = userPhotoBase64,
-                clothingPhotosBase64 = clothingPhotosBase64
+            val request = com.aistudio.fitmirror.qwertx.data.api.GenerateImageRequest(
+                userPhotoBase64 = compressedUserPhoto,
+                clothingPhotosBase64 = compressedClothingPhotos
             )
-            val response = com.example.data.api.ApiClient.api.generateImage(request)
+            val response = com.aistudio.fitmirror.qwertx.data.api.ApiClient.api.generateImage(request)
             if (response.success && !response.imageBase64.isNullOrEmpty()) {
-                android.util.Log.d("GEMINI_SERVICE", "Successfully received generated image from backend.")
                 response.imageBase64
             } else {
-                throw Exception(response.error ?: "Unknown error occurred on backend image generation")
+                throw Exception(response.error ?: "خطا در تولید تصویر")
             }
         } catch (e: Exception) {
             android.util.Log.e("GEMINI_SERVICE", "Backend try-on failed: ${e.message}", e)
             throw e
         }
     }
-
-    suspend fun verifyScreenshot(photoBase64: String): retrofit2.Response<ResponseBody>? = null
-}
