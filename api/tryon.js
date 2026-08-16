@@ -7,80 +7,94 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Only POST allowed' });
 
   try {
-    const { userPhotoBase64, clothingPhotosBase64 } = req.body || {};
+    const body = req.body || {};
+    const rawPerson = body.userPhotoBase64 || body.personImage || body.image;
+    let rawCloth = body.clothingPhotosBase64 ? body.clothingPhotosBase64[0] : (body.clothingImage || body.cloth);
 
-    if (!userPhotoBase64 || !clothingPhotosBase64 || clothingPhotosBase64.length === 0) {
-      return res.status(400).json({ success: false, error: 'تصاویر ارسال نشدند.' });
+    if (!rawPerson || !rawCloth) {
+      return res.status(400).json({ success: false, error: 'Images missing in request body' });
     }
 
-    const REPLICATE_KEY = process.env.REPLICATE_API_KEY;
+    const REPLICATE_KEY = (process.env.REPLICATE_API_KEY || '').trim();
     if (!REPLICATE_KEY) {
-      return res.status(500).json({ success: false, error: 'REPLICATE_API_KEY is missing' });
+      return res.status(200).json({ 
+        success: false, 
+        error: 'REPLICATE_API_KEY is not defined in Vercel Environment Variables.' 
+      });
     }
 
-    const cleanBase64 = (s) => (s.includes('base64,') ? s.split('base64,')[1] : s);
-    const humanB64 = cleanBase64(userPhotoBase64);
-    const clothB64 = cleanBase64(clothingPhotosBase64[0]);
+    const clean = (s) => (s.includes('base64,') ? s.split('base64,')[1] : s);
+    const humanImg = `data:image/jpeg;base64,${clean(rawPerson)}`;
+    const garmImg = `data:image/jpeg;base64,${clean(rawCloth)}`;
 
-    console.log('Initiating IDM-VTON prediction...');
-
+    // ارسال درخواست به Replicate
     const response = await fetch('https://api.replicate.com/v1/predictions', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${REPLICATE_KEY.trim()}`,
+        'Authorization': `Bearer ${REPLICATE_KEY}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         version: 'c871bb9b046607b680486fabb55cfdee6e8d5a6d69f1814ffa850197d010dfdd',
         input: {
-          human_img: `data:image/jpeg;base64,${humanB64}`,
-          garm_img: `data:image/jpeg;base64,${clothB64}`,
-          garment_des: 'clothing item',
-          category: 'upper_body'
+          human_img: humanImg,
+          garm_img: garmImg,
+          garment_des: 'clothing',
+          category: 'upper_body',
+          crop: false
         }
       })
     });
 
-    const repJson = await response.json();
+    const pred = await response.json();
+
     if (!response.ok) {
-      return res.status(500).json({ success: false, error: repJson.detail || 'Replicate error' });
+      return res.status(200).json({
+        success: false,
+        error: `Replicate API Error: ${pred.detail || JSON.stringify(pred)}`
+      });
     }
 
     let outputUrl = null;
-    if (repJson.status === 'succeeded' && repJson.output) {
-      outputUrl = Array.isArray(repJson.output) ? repJson.output[0] : repJson.output;
-    } else if (repJson.urls?.get) {
-      for (let i = 0; i < 25; i++) {
+    if (pred.status === 'succeeded' && pred.output) {
+      outputUrl = Array.isArray(pred.output) ? pred.output[0] : pred.output;
+    } else if (pred.urls?.get) {
+      for (let i = 0; i < 30; i++) {
         await new Promise((r) => setTimeout(r, 2000));
-        const check = await fetch(repJson.urls.get, {
-          headers: { 'Authorization': `Bearer ${REPLICATE_KEY.trim()}` }
+        const check = await fetch(pred.urls.get, {
+          headers: { 'Authorization': `Bearer ${REPLICATE_KEY}` }
         });
-        const checkJson = await check.json();
-        if (checkJson.status === 'succeeded' && checkJson.output) {
-          outputUrl = Array.isArray(checkJson.output) ? checkJson.output[0] : checkJson.output;
+        const checkData = await check.json();
+        
+        if (checkData.status === 'succeeded' && checkData.output) {
+          outputUrl = Array.isArray(checkData.output) ? checkData.output[0] : checkData.output;
           break;
         }
-        if (checkJson.status === 'failed') throw new Error(checkJson.error || 'Failed');
+        if (checkData.status === 'failed') {
+          return res.status(200).json({
+            success: false,
+            error: `Model Processing Failed: ${checkData.error || 'Unknown error'}`
+          });
+        }
       }
     }
 
     if (!outputUrl) {
-      return res.status(504).json({ success: false, error: 'Processing timeout' });
+      return res.status(200).json({ success: false, error: 'Prediction timed out.' });
     }
 
-    // دانلود تصویر تولید شده و تبدیل آن به Base64 برای مصرف مستقیم در برنامه اندروید
+    // دانلود و تبدیل عکس به Base64
     const imgFetch = await fetch(outputUrl);
-    const arrayBuffer = await imgFetch.arrayBuffer();
-    const finalBase64 = Buffer.from(arrayBuffer).toString('base64');
+    const buffer = await imgFetch.arrayBuffer();
+    const resultBase64 = Buffer.from(buffer).toString('base64');
 
     return res.status(200).json({
       success: true,
-      imageBase64: finalBase64,
+      imageBase64: resultBase64,
       resultUrl: outputUrl
     });
 
   } catch (err) {
-    console.error('Handler error:', err);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(200).json({ success: false, error: `Backend Error: ${err.message}` });
   }
 };
