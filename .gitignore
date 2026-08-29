@@ -1,18 +1,46 @@
+# Dependencies
+.gradle/
+build/
+target/
+
+# Compiled files
+*.class
+*.jar
+*.war
+*.aar
+
+# IDE
+.idea/
 *.iml
-.gradle
-.kotlin
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+*.iws
+.vscode/
+
+# Environment
 .env
-debug.keystore
+.env.local
+*.env.*
+
+# Logs
+*.log
+
+# Temp files
+*.tmp
+*.temp
+*~
+
+# Android specific
+*.apk
+*.aab
+local.properties
+captures/
+.externalNativeBuild/
+.gradle/
+*.keystore
+*.jks
+
+# Kotlin
+*.kotlin_metadata
+
+# Build outputs
+app/build/
+out/

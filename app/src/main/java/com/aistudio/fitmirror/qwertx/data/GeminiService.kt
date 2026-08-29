@@ -255,4 +255,134 @@ class GeminiService {
     }
 
     suspend fun verifyScreenshot(photoBase64: String): retrofit2.Response<ResponseBody>? = null
+
+    suspend fun analyzeReferenceObjectAndMeasurements(
+        photoBase64: String,
+        referenceObjectName: String,
+        referenceObjectLengthCm: Float
+    ): MeasurementResult? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        android.util.Log.d("GEMINI_SERVICE", "Starting measurement analysis with reference object: $referenceObjectName")
+        try {
+            val geminiKey = getGeminiKey()
+            if (geminiKey.isEmpty() || geminiKey == "MY_GEMINI_API_KEY") {
+                throw Exception("Gemini API key not configured")
+            }
+
+            val promptText = """
+                Analyze this image carefully. The image contains a person and/or clothing with a reference object placed next to it for scale.
+                
+                Reference Object: $referenceObjectName
+                Known Length of Reference Object: $referenceObjectLengthCm cm
+                
+                Your task:
+                1. Identify the reference object in the image and estimate its length in pixels.
+                2. Calculate the scale factor: pixels per cm = (reference object length in pixels) / $referenceObjectLengthCm
+                3. Measure the following body/clothing dimensions in pixels and convert them to centimeters using the scale factor:
+                   - Height (full body height if visible)
+                   - Shoulder Width (distance between shoulders)
+                   - Chest/Bust Width (widest part of chest)
+                   - Waist Width (narrowest part of waist)
+                   - Hip Width (widest part of hips)
+                   - Arm Length (shoulder to wrist if visible)
+                   - Leg Length (waist to ankle if visible)
+                
+                Return ONLY a valid JSON object with this exact structure:
+                {
+                    "referenceObjectPixels": <number>,
+                    "scaleFactor": <number>,
+                    "measurements": {
+                        "height": <number in cm>,
+                        "shoulderWidth": <number in cm>,
+                        "chestWidth": <number in cm>,
+                        "waistWidth": <number in cm>,
+                        "hipWidth": <number in cm>,
+                        "armLength": <number in cm or null if not visible>,
+                        "legLength": <number in cm or null if not visible>
+                    },
+                    "confidence": <string: "high", "medium", or "low">,
+                    "notes": <string with any relevant observations>
+                }
+                
+                If a measurement cannot be determined reliably, set it to null.
+                Be as accurate as possible. This is for fashion fitting purposes.
+            """.trimIndent()
+
+            val request = GeminiGenerateContentRequest(
+                contents = listOf(
+                    GeminiContent(
+                        parts = listOf(
+                            GeminiPart(text = promptText),
+                            GeminiPart(inlineData = GeminiInlineData(mimeType = "image/jpeg", data = photoBase64))
+                        )
+                    )
+                )
+            )
+
+            val responseBody = GeminiClient.service.generateContentWithModel(
+                model = "gemini-2.5-flash",
+                apiKey = geminiKey,
+                request = request
+            )
+
+            val jsonString = responseBody.string()
+            android.util.Log.d("GEMINI_SERVICE", "Measurement analysis response: $jsonString")
+            
+            // Extract JSON from response
+            val jsonRegex = """\{[\s\S]*\}""".toRegex()
+            val jsonMatch = jsonRegex.find(jsonString)
+            if (jsonMatch != null) {
+                val jsonStr = jsonMatch.value
+                val jsonObj = JSONObject(jsonStr)
+                
+                val referenceObjectPixels = jsonObj.optDouble("referenceObjectPixels", 0.0).toFloat()
+                val scaleFactor = jsonObj.optDouble("scaleFactor", 0.0).toFloat()
+                val confidence = jsonObj.optString("confidence", "low")
+                val notes = jsonObj.optString("notes", "")
+                
+                val measurementsObj = jsonObj.optJSONObject("measurements")
+                val measurements = mutableMapOf<String, Float?>()
+                
+                if (measurementsObj != null) {
+                    measurements["height"] = measurementsObj.optDouble("height", Double.NaN).toFloat().takeIf { !it.isNaN() }
+                    measurements["shoulderWidth"] = measurementsObj.optDouble("shoulderWidth", Double.NaN).toFloat().takeIf { !it.isNaN() }
+                    measurements["chestWidth"] = measurementsObj.optDouble("chestWidth", Double.NaN).toFloat().takeIf { !it.isNaN() }
+                    measurements["waistWidth"] = measurementsObj.optDouble("waistWidth", Double.NaN).toFloat().takeIf { !it.isNaN() }
+                    measurements["hipWidth"] = measurementsObj.optDouble("hipWidth", Double.NaN).toFloat().takeIf { !it.isNaN() }
+                    
+                    if (measurementsObj.has("armLength") && !measurementsObj.isNull("armLength")) {
+                        measurements["armLength"] = measurementsObj.getDouble("armLength").toFloat()
+                    } else {
+                        measurements["armLength"] = null
+                    }
+                    
+                    if (measurementsObj.has("legLength") && !measurementsObj.isNull("legLength")) {
+                        measurements["legLength"] = measurementsObj.getDouble("legLength").toFloat()
+                    } else {
+                        measurements["legLength"] = null
+                    }
+                }
+                
+                return@withContext MeasurementResult(
+                    referenceObjectPixels = referenceObjectPixels,
+                    scaleFactor = scaleFactor,
+                    measurements = measurements,
+                    confidence = confidence,
+                    notes = notes
+                )
+            } else {
+                throw Exception("Could not parse measurement data from AI response")
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("GEMINI_SERVICE", "Measurement analysis failed: ${e.message}", e)
+            throw e
+        }
+    }
 }
+
+data class MeasurementResult(
+    val referenceObjectPixels: Float,
+    val scaleFactor: Float,
+    val measurements: Map<String, Float?>,
+    val confidence: String,
+    val notes: String
+)

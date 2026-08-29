@@ -213,5 +213,17 @@ fun FitMirrorNavGraph(startDestination: String) {
                 }
             )
         }
+        composable("measurement") {
+            val measurementViewModel: MeasurementViewModel = viewModel()
+            MeasurementScreen(
+                viewModel = measurementViewModel,
+                onNavigateBack = { navController.popBackStack() },
+                onMeasurementComplete = { result ->
+                    // You can handle the measurement result here
+                    // For now, just navigate back to home
+                    navController.popBackStack()
+                }
+            )
+        }
     }
 }
