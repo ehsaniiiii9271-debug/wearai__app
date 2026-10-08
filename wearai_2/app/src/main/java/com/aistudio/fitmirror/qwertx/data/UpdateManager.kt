@@ -20,7 +20,7 @@ import org.json.JSONObject
 import java.io.File
 
 object UpdateManager {
-    private const val VERSION_JSON_URL = "https://wearai.vercel.app/version.json"
+    private const val VERSION_JSON_URL = "https://wearai-app.vercel.app/version.json"
 
     suspend fun checkForUpdate(context: Context, forceShowLatestToast: Boolean = true) {
         withContext(Dispatchers.IO) {
