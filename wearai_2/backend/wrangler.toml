@@ -1,0 +1,9 @@
+name = "fitai-backend"
+main = "src/worker.js"
+compatibility_date = "2024-03-20"
+
+[vars]
+NOWPAYMENTS_API_KEY = "YOUR_API_KEY_HERE"
+FIREBASE_PROJECT_ID = "YOUR_FIREBASE_PROJECT_ID"
+# NOTE: FIREBASE_SERVICE_ACCOUNT_BASE64 should be added as a Secret:
+# npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_BASE64

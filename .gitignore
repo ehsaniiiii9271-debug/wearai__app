@@ -1,0 +1,11 @@
+wearai_2/.next
+wearai_2/.artifacts
+wearai_2/.firebase
+wearai_2/.idea
+wearai_2/.kotlin
+wearai_2/.ollamassist
+wearai_2/.proxyai
+wearai_2/app/build
+wearai_2/build
+node_modules
+.env.local

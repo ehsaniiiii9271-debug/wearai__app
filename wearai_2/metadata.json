@@ -1,0 +1,6 @@
+{
+  "name": "wearAi",
+  "description": "AI-powered virtual clothing try-on app",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

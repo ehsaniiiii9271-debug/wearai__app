@@ -1,0 +1,676 @@
+package com.aistudio.fitmirror.qwertx.ui.screens
+
+import com.aistudio.fitmirror.qwertx.R
+import com.aistudio.fitmirror.qwertx.FreeTrialPolicy
+import com.aistudio.fitmirror.qwertx.data.AdminHelper
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.net.Uri
+import android.util.Base64
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavController
+import com.aistudio.fitmirror.qwertx.data.AppConfig
+import com.aistudio.fitmirror.qwertx.data.AppDatabase
+import com.aistudio.fitmirror.qwertx.data.DeepLinkRedeemHelper
+import com.aistudio.fitmirror.qwertx.data.GeminiService
+import com.aistudio.fitmirror.qwertx.data.ImageStorageRepository
+import com.aistudio.fitmirror.qwertx.data.ReferralCode
+import com.aistudio.fitmirror.qwertx.data.ReferralRepository
+import com.aistudio.fitmirror.qwertx.data.SavedTryOn
+import com.aistudio.fitmirror.qwertx.data.SavedTryOnRepository
+import com.aistudio.fitmirror.qwertx.data.SellerProduct
+import com.aistudio.fitmirror.qwertx.data.SellerProductRepository
+import com.aistudio.fitmirror.qwertx.data.SellerProfile
+import com.aistudio.fitmirror.qwertx.data.SellerProvisioning
+import com.aistudio.fitmirror.qwertx.data.SellerRepository
+import com.aistudio.fitmirror.qwertx.data.UserProfile
+import com.aistudio.fitmirror.qwertx.data.UserRepository
+import com.aistudio.fitmirror.qwertx.data.repository.PaymentRepository
+import com.aistudio.fitmirror.qwertx.data.repository.SubscriptionRepository
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.FileOutputStream
+
+sealed interface TryOnUiState {
+    object Idle : TryOnUiState
+    data class Processing(val message: String = "AI is sewing the clothing into your photo. This usually takes around 15-20 seconds...") : TryOnUiState
+    object Success : TryOnUiState
+    data class Error(val message: String) : TryOnUiState
+}
+
+sealed interface SaveStatus {
+    object Idle : SaveStatus
+    object Saving : SaveStatus
+    object Success : SaveStatus
+    data class Error(val message: String) : SaveStatus
+}
+
+sealed interface PaymentUiState {
+    object Idle : PaymentUiState
+    object CreatingInvoice : PaymentUiState
+    data class InvoiceCreated(val paymentUrl: String, val invoiceId: String, val walletAddress: String = "", val amount: Double = 0.0) : PaymentUiState
+    object CheckingPayment : PaymentUiState
+    object PaymentSuccess : PaymentUiState
+    data class Error(val message: String) : PaymentUiState
+}
+
+data class PendingPackPurchase(val packId: String, val amount: String)
+
+class TryOnViewModel(application: Application) : AndroidViewModel(application) {
+    private val geminiService = GeminiService()
+    private val userRepository by lazy { UserRepository() }
+    private val sellerRepository by lazy { SellerRepository(application) }
+    private val referralRepository by lazy { ReferralRepository() }
+    private val auth by lazy { FirebaseAuth.getInstance() }
+    private val paymentRepository by lazy { PaymentRepository() }
+    private val subscriptionRepository by lazy { SubscriptionRepository() }
+    private val prefs = application.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    private val database by lazy { AppDatabase.getDatabase(application) }
+    private val savedTryOnRepository by lazy { SavedTryOnRepository(database.savedTryOnDao()) }
+
+    val savedTryOns: StateFlow<List<SavedTryOn>> by lazy {
+        savedTryOnRepository.allSavedTryOns
+            .stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
+    }
+
+    private val _uiState = MutableStateFlow<TryOnUiState>(TryOnUiState.Idle)
+    val uiState: StateFlow<TryOnUiState> = _uiState
+
+    private val _sellerProfile = MutableStateFlow<SellerProfile?>(null)
+    val sellerProfile: StateFlow<SellerProfile?> = _sellerProfile
+
+    private val _saveStatus = MutableStateFlow<SaveStatus>(SaveStatus.Idle)
+    val saveStatus: StateFlow<SaveStatus> = _saveStatus
+
+    private val _paymentUiState = MutableStateFlow<PaymentUiState>(PaymentUiState.Idle)
+    val paymentUiState: StateFlow<PaymentUiState> = _paymentUiState
+
+    private val _userPhotoUri = MutableStateFlow<Uri?>(null)
+    val userPhotoUri: StateFlow<Uri?> = _userPhotoUri
+
+    private val _clothingPhotoUris = MutableStateFlow<List<Uri>>(emptyList())
+    val clothingPhotoUris: StateFlow<List<Uri>> = _clothingPhotoUris.asStateFlow()
+
+    private val _isVerifyingScreenshot = MutableStateFlow(false)
+    val isVerifyingScreenshot: StateFlow<Boolean> = _isVerifyingScreenshot
+
+    private val _screenshotError = MutableStateFlow<String?>(null)
+    val screenshotError: StateFlow<String?> = _screenshotError
+
+    private val _showCropScreen = MutableStateFlow(false)
+    val showCropScreen: StateFlow<Boolean> = _showCropScreen
+
+    private val _resultImageBase64 = MutableStateFlow<String?>(null)
+    val resultImageBase64: StateFlow<String?> = _resultImageBase64
+
+    private val _freeUsesRemaining = MutableStateFlow(3)
+    val freeUsesRemaining: StateFlow<Int> = _freeUsesRemaining
+
+    private val _isSubscribed = MutableStateFlow(false)
+    val isSubscribed: StateFlow<Boolean> = _isSubscribed
+
+    private val _instagramPageId = MutableStateFlow<String?>(null)
+    val instagramPageId: StateFlow<String?> = _instagramPageId
+
+    private val _darkThemeEnabled = MutableStateFlow(false)
+    val darkThemeEnabled: StateFlow<Boolean> = _darkThemeEnabled
+
+    var sellerPageIdForWatermark: String? = null
+
+    // ✅ تست رایگان فروشنده (۳ بار)
+    private val _sellerFreeTestRemaining = MutableStateFlow(prefs.getInt("seller_free_test_remaining", 3))
+    val sellerFreeTestRemaining: Int get() = _sellerFreeTestRemaining.value
+
+    var isSellerTestMode = false
+        private set
+
+    var pendingBusinessFreeTrialAfterLogin = false
+        private set
+
+    private var pendingPackPurchaseAfterLogin: PendingPackPurchase? = null
+    private var pendingAdminAddCreditsPackId: String? = null
+
+    fun preparePackPurchaseAfterLogin(packId: String, amount: String) {
+        pendingPackPurchaseAfterLogin = PendingPackPurchase(packId, amount)
+    }
+
+    fun consumePendingPackPurchaseAfterLogin(): PendingPackPurchase? {
+        val pendingPurchase = pendingPackPurchaseAfterLogin
+        pendingPackPurchaseAfterLogin = null
+        return pendingPurchase
+    }
+
+    fun prepareAdminAddCreditsAfterLogin(packId: String) {
+        pendingAdminAddCreditsPackId = packId
+    }
+
+    fun consumePendingAdminAddCreditsAfterLogin(): String? {
+        val packId = pendingAdminAddCreditsPackId
+        pendingAdminAddCreditsPackId = null
+        return packId
+    }
+
+    fun prepareBusinessFreeTrialAfterLogin() {
+        pendingBusinessFreeTrialAfterLogin = true
+    }
+
+    fun clearPendingBusinessFreeTrialAfterLogin() {
+        pendingBusinessFreeTrialAfterLogin = false
+    }
+
+    // ✅ تست رایگان = کل اپ باز می‌شود (خریدار + فروشنده)
+    fun startSellerFreeTest() {
+        isSellerTestMode = true
+        isSellerPreview = true
+        pendingBusinessFreeTrialAfterLogin = false
+    }
+
+    // ✅ پایان تست رایگان: بعد از خرید پکیج، حالت تست کاملاً خاموش می‌شود
+    // تا "دریافت کد" مثل حالت عادی فعال شود.
+    fun endSellerFreeTest() {
+        isSellerTestMode = false
+        isSellerPreview = false
+        pendingBusinessFreeTrialAfterLogin = false
+    }
+
+    fun consumeSellerFreeTest() {
+        val remaining = (_sellerFreeTestRemaining.value - 1).coerceAtLeast(0)
+        _sellerFreeTestRemaining.value = remaining
+        prefs.edit().putInt("seller_free_test_remaining", remaining).apply()
+        if (remaining <= 0) isSellerTestMode = false
+    }
+
+    // ✅ پیش‌نمایش فروشنده: فروشنده قسمت خریدار را می‌بیند
+    var isSellerPreview = false
+        private set
+
+    fun enableSellerPreview() { isSellerPreview = true }
+
+    init {
+        try {
+            com.google.firebase.FirebaseApp.getInstance()
+            loadUserProfile()
+        } catch (e: Exception) {
+            android.util.Log.w("TryOnViewModel", "Firebase not initialized, skipping user profile load")
+        }
+        _darkThemeEnabled.value = prefs.getBoolean("dark_theme", false)
+    }
+
+    fun signOut() { auth.signOut() }
+
+    fun setDarkTheme(enabled: Boolean) {
+        _darkThemeEnabled.value = enabled
+        prefs.edit().putBoolean("dark_theme", enabled).apply()
+    }
+
+    private val _referralCodes = MutableStateFlow<List<ReferralCode>>(emptyList())
+    val referralCodes: StateFlow<List<ReferralCode>> = _referralCodes
+
+    private val _referralMessage = MutableStateFlow<String?>(null)
+    val referralMessage: StateFlow<String?> = _referralMessage
+
+    private val _isGeneratingReferralCodes = MutableStateFlow(false)
+    val isGeneratingReferralCodes: StateFlow<Boolean> = _isGeneratingReferralCodes
+
+    fun clearReferralMessage() { _referralMessage.value = null }
+
+    fun loadGeneratedReferralCodes() {
+        val uid = auth.currentUser?.uid ?: return
+        viewModelScope.launch {
+            try {
+                // ✅ استفاده از متد صحیح: getGeneratedCodes
+                _referralCodes.value = referralRepository.getGeneratedCodes(uid)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    fun loadSellerProfile() {
+        val user = auth.currentUser ?: return
+        _sellerProfile.value = sellerRepository.getLocalSellerProfile(user.uid, user.email ?: "")
+        viewModelScope.launch {
+            try {
+                val profile = sellerRepository.getSellerProfile(user.uid, user.email ?: "")
+                _sellerProfile.value = profile
+
+                // A seller only gets a pk_live_ key when they complete a checkout,
+                // so anyone topped up another way (admin grants, a manual credit
+                // adjustment, or an account older than this feature) would see an
+                // empty link card forever. Mint the key on first sight instead;
+                // ensurePublicKey is a no-op once one exists, so this cannot
+                // rotate a link the seller has already shared.
+                if (profile.publicKey.isBlank()) {
+                    val key = SellerProvisioning.ensurePublicKey(user.uid)
+                    if (!key.isNullOrBlank()) {
+                        sellerRepository.cacheSellerPublicKey(user.uid, key)
+                        _sellerProfile.value = profile.copy(publicKey = key)
+                    }
+                }
+            } catch (e: Exception) { e.printStackTrace() }
+        }
+    }
+
+    // فقط برای تست ادمین - بدون پرداخت کردیت می‌دهد
+    fun adminAddCreditsForTesting(packId: String, onComplete: (Boolean) -> Unit) {
+        val user = FirebaseAuth.getInstance().currentUser
+        if (user == null) {
+            onComplete(false)
+            return
+        }
+        val creditsToAdd = AdminHelper.getExpectedCreditsForPack(packId)
+
+        // 1. Update local SellerProfile and SharedPreferences immediately
+        val currentProfile = _sellerProfile.value
+        val currentCredits = (currentProfile?.credits ?: 0).let { if (it > 0) it else 0 }
+        val updatedProfile = (currentProfile ?: SellerProfile(uid = user.uid, email = user.email ?: "")).copy(
+            uid = user.uid,
+            email = user.email ?: "",
+            credits = currentCredits + creditsToAdd
+        )
+        sellerRepository.saveSellerProfile(updatedProfile)
+        _sellerProfile.value = updatedProfile
+
+        // 2. Also sync to Firestore asynchronously
+        val sellerRef = FirebaseFirestore.getInstance().collection("sellers").document(user.uid)
+        FirebaseFirestore.getInstance().runTransaction { transaction ->
+            val snapshot = transaction.get(sellerRef)
+            val updatedCredits = (snapshot.getLong("credits") ?: 0L) + creditsToAdd
+            if (snapshot.exists()) {
+                transaction.update(sellerRef, "credits", updatedCredits)
+            } else {
+                transaction.set(sellerRef, mapOf(
+                    "uid" to user.uid,
+                    "email" to (user.email ?: ""),
+                    "credits" to updatedCredits
+                ))
+            }
+        }.addOnCompleteListener { task ->
+            onComplete(task.isSuccessful)
+
+            // Admin grants bypass checkout entirely, so this account would never
+            // receive a pk_live_ key and its referral link card would stay empty.
+            // Mint one in the background; ensurePublicKey never rotates an
+            // existing key, so a shared link cannot break.
+            viewModelScope.launch {
+                try {
+                    if (_sellerProfile.value?.publicKey.isNullOrBlank()) {
+                        val key = SellerProvisioning.ensurePublicKey(user.uid)
+                        if (!key.isNullOrBlank()) {
+                            sellerRepository.cacheSellerPublicKey(user.uid, key)
+                            _sellerProfile.value = _sellerProfile.value?.copy(publicKey = key)
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+    }
+
+    // The server creates the whole batch and deducts credits atomically.
+    fun generateReferralCodes() {
+        val user = auth.currentUser ?: return
+        if (_isGeneratingReferralCodes.value) return
+        _isGeneratingReferralCodes.value = true
+        viewModelScope.launch {
+            try {
+                val profile = sellerRepository.getSellerProfile(user.uid, user.email ?: "")
+                if (profile.credits < 30) {
+                    _referralMessage.value = getApplication<Application>().getString(R.string.generate_codes_needs_30_credits)
+                    return@launch
+                }
+                val result = referralRepository.generateCodes(user.uid)
+                if (result.isSuccess) {
+                    val codes = result.getOrNull().orEmpty()
+                    // The API already deducts the credit transactionally. Read
+                    // its updated balance rather than writing a potentially stale
+                    // profile over concurrent 10-code link-pool deductions.
+                    _sellerProfile.value = sellerRepository.getSellerProfile(user.uid, user.email ?: "")
+                    _referralMessage.value = getApplication<Application>().getString(
+                        R.string.referral_codes_batch_generated,
+                        codes.size
+                    )
+                    loadGeneratedReferralCodes()
+                } else {
+                    _referralMessage.value = "Could not generate code. Check your connection and try again."
+                }
+            } catch (e: Exception) {
+                _referralMessage.value = "Could not generate code. Check your connection and try again."
+            } finally {
+                _isGeneratingReferralCodes.value = false
+            }
+        }
+    }
+
+    private fun getOrCreateGuestUserId(context: Context): String {
+        val guestPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val ttlMs = 24L * 60L * 60L * 1000L
+        val currentGuestId = guestPrefs.getString("guest_user_id", null)
+        val expiresAt = guestPrefs.getLong("guest_user_id_expires_at", 0L)
+
+        return if (!currentGuestId.isNullOrBlank() && now < expiresAt) {
+            currentGuestId
+        } else {
+            val newGuestId = "guest_${java.util.UUID.randomUUID()}"
+            guestPrefs.edit()
+                .putString("guest_user_id", newGuestId)
+                .putLong("guest_user_id_expires_at", now + ttlMs)
+                .apply()
+            newGuestId
+        }
+    }
+
+    fun redeemReferralCode(code: String, forcedUserId: String? = null) {
+        val effectiveUid = forcedUserId ?: auth.currentUser?.uid ?: getOrCreateGuestUserId(getApplication())
+        val cleanCode = code.trim().uppercase()
+        if (cleanCode.isBlank()) { _referralMessage.value = "Enter code"; return }
+
+        if (AppConfig.IS_TEST_MODE) {
+            prefs.edit().putBoolean("has_used_referral_code", true).commit()
+            _referralMessage.value = "Referral code applied successfully! Enjoy your pro photo generations."
+            viewModelScope.launch {
+                val profile = userRepository.getUserProfile(effectiveUid)
+                if (profile != null) {
+                    userRepository.createUserProfile(profile.copy(freeUsesRemaining = profile.freeUsesRemaining + 999))
+                    loadUserProfile()
+                }
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val result = referralRepository.redeemCode(effectiveUid, cleanCode)
+            if (result.isSuccess) {
+                prefs.edit().putBoolean("has_used_referral_code", true).commit()
+                _referralMessage.value = "Referral code applied successfully! Enjoy your pro photo generations."
+                val profile = userRepository.getUserProfile(effectiveUid)
+                if (profile != null) {
+                    userRepository.createUserProfile(profile.copy(freeUsesRemaining = profile.freeUsesRemaining + 5))
+                    loadUserProfile()
+                }
+            } else {
+                _referralMessage.value = result.exceptionOrNull()?.localizedMessage ?: "Failed to apply code."
+            }
+        }
+    }
+
+    private val sellerProductRepository = SellerProductRepository()
+    private val imageStorageRepository = ImageStorageRepository()
+
+    private val _sellerProducts = MutableStateFlow<List<SellerProduct>>(emptyList())
+    val sellerProducts: StateFlow<List<SellerProduct>> = _sellerProducts
+
+    private val _isUploadingProduct = MutableStateFlow(false)
+    val isUploadingProduct: StateFlow<Boolean> = _isUploadingProduct
+
+    var pendingProductId: String? = null
+        private set
+    var pendingSellerId: String? = null
+        private set
+
+    fun setPendingDeepLink(productId: String?, sellerId: String?) { pendingProductId = productId; pendingSellerId = sellerId }
+    fun hasPendingDeepLink() = pendingProductId != null && pendingSellerId != null
+    fun clearPendingDeepLink() { pendingProductId = null; pendingSellerId = null }
+
+    fun loadSellerProducts() {
+        val uid = auth.currentUser?.uid ?: return
+        viewModelScope.launch {
+            // ✅ استفاده از متد صحیح: getProductsBySeller
+            _sellerProducts.value = sellerProductRepository.getProductsBySeller(uid)
+        }
+    }
+
+    fun uploadNewSellerProduct(uri: Uri, context: Context) {
+        val uid = auth.currentUser?.uid ?: return
+        viewModelScope.launch {
+            _isUploadingProduct.value = true
+            val url = imageStorageRepository.uploadSellerProductPhoto(uid, uri)
+            if (url != null) {
+                val product = SellerProduct(productId = java.util.UUID.randomUUID().toString(), sellerId = uid, productImageUrl = url, productName = "New Outfit", productPrice = "")
+                sellerProductRepository.addProduct(product)
+                loadSellerProducts()
+            }
+            _isUploadingProduct.value = false
+        }
+    }
+
+    fun handleDeepLink(productId: String?, sellerId: String?, navController: NavController) {
+        if (productId == null) return
+        val uid = auth.currentUser?.uid ?: return
+        viewModelScope.launch {
+            val product = sellerProductRepository.getProduct(productId) ?: return@launch
+            try {
+                val sellerProf = sellerRepository.getSellerProfile(product.sellerId, "")
+                // ✅ اصلاح الویس اپراتور
+                sellerPageIdForWatermark = if (sellerProf.instagramPageId.isNotEmpty()) sellerProf.instagramPageId else sellerProf.socialHandle
+            } catch (_: Exception) { sellerPageIdForWatermark = null }
+            val profile = userRepository.getUserProfile(uid)
+            if (profile?.lastPhotoUrl.isNullOrEmpty()) {
+                _clothingPhotoUris.value = listOf(Uri.parse(product.productImageUrl))
+                navController.navigate("tryon_step1") { popUpTo(0) }
+            } else {
+                _userPhotoUri.value = Uri.parse(profile!!.lastPhotoUrl)
+                _clothingPhotoUris.value = listOf(Uri.parse(product.productImageUrl))
+                navController.navigate("processing") { popUpTo(0) }
+            }
+            pendingProductId = null; pendingSellerId = null
+        }
+    }
+
+    fun loadUserProfile() {
+        viewModelScope.launch {
+            val uid = auth.currentUser?.uid ?: "test_user_id"
+            val profile = userRepository.getUserProfile(uid)
+            if (profile != null) {
+                _freeUsesRemaining.value = profile.freeUsesRemaining
+                _isSubscribed.value = profile.isSubscribed
+                _instagramPageId.value = profile.instagramPageId
+            } else {
+                val newProfile = UserProfile(uid = uid, name = auth.currentUser?.displayName ?: "Test User", email = auth.currentUser?.email ?: "test@example.com", phoneNumber = auth.currentUser?.phoneNumber ?: "+15555555555", freeUsesRemaining = 3, isSubscribed = false)
+                userRepository.createUserProfile(newProfile)
+                _freeUsesRemaining.value = 3
+                _isSubscribed.value = false
+            }
+        }
+    }
+
+    fun reset() {
+        _userPhotoUri.value = null
+        _clothingPhotoUris.value = emptyList()
+        _uiState.value = TryOnUiState.Idle
+        _resultImageBase64.value = null
+        _saveStatus.value = SaveStatus.Idle
+    }
+
+    fun setUserPhotoUri(uri: Uri?) { _userPhotoUri.value = uri }
+    fun addClothingPhoto(uri: Uri) { if (_clothingPhotoUris.value.size < 5) _clothingPhotoUris.value = _clothingPhotoUris.value + uri }
+    fun removeClothingPhoto(uri: Uri) { _clothingPhotoUris.value = _clothingPhotoUris.value - uri }
+
+    fun generateTryOn(context: Context, onRequiresPaywall: () -> Unit, onNavigateToResult: () -> Unit) {
+        val fullBody = _userPhotoUri.value ?: return
+        viewModelScope.launch {
+            _uiState.value = TryOnUiState.Processing()
+            try {
+                val isBusinessFreeTrial = isSellerTestMode && _sellerFreeTestRemaining.value > 0
+                if (isBusinessFreeTrial && _clothingPhotoUris.value.size > FreeTrialPolicy.maxClothingPhotosForFreeTrial()) {
+                    _uiState.value = TryOnUiState.Idle
+                    onRequiresPaywall()
+                    return@launch
+                }
+                if (!AppConfig.IS_TEST_MODE) {
+                    val sellerTest = isBusinessFreeTrial
+                    val testUsedUp = _sellerFreeTestRemaining.value <= 0
+                    if (!sellerTest && !_isSubscribed.value) {
+                        if (testUsedUp || _freeUsesRemaining.value <= 0) {
+                            _uiState.value = TryOnUiState.Idle
+                            onRequiresPaywall()
+                            return@launch
+                        }
+                    }
+                }
+                val fullBodyBase64 = uriToBase64(context, fullBody)
+                val clothingBase64 = _clothingPhotoUris.value.map { uriToBase64(context, it) }
+                val result = geminiService.generateTryOn(fullBodyBase64, clothingBase64)
+                if (result != null) {
+                    if (isSellerTestMode && _sellerFreeTestRemaining.value > 0) {
+                        consumeSellerFreeTest()
+                    } else if (!AppConfig.IS_TEST_MODE && !_isSubscribed.value && _sellerFreeTestRemaining.value > 0) {
+                        val uid = auth.currentUser?.uid
+                        if (uid != null) {
+                            val profile = userRepository.getUserProfile(uid)
+                            if (profile != null) {
+                                val newUses = (profile.freeUsesRemaining - 1).coerceAtLeast(0)
+                                userRepository.createUserProfile(profile.copy(freeUsesRemaining = newUses))
+                                _freeUsesRemaining.value = newUses
+                            }
+                        }
+                    }
+                    _resultImageBase64.value = applyWatermark(result, sellerPageIdForWatermark)
+                    _uiState.value = TryOnUiState.Success
+                    onNavigateToResult()
+                } else {
+                    _uiState.value = TryOnUiState.Error("AI failed to generate preview. Try again.")
+                }
+            } catch (e: Exception) {
+                _uiState.value = TryOnUiState.Error(e.localizedMessage ?: "Generation failed.")
+            }
+        }
+    }
+
+    private suspend fun uriToBase64(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val inputStream = context.contentResolver.openInputStream(uri)
+        val bitmap = BitmapFactory.decodeStream(inputStream)
+        inputStream?.close()
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun applyWatermark(base64: String, pageId: String?): String {
+        if (pageId.isNullOrBlank()) return base64
+        return try {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val original = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val result = original.copy(Bitmap.Config.ARGB_8888, true)
+            val canvas = Canvas(result)
+            val scale = original.width / 1080f
+            val padding = (original.width * 0.03f).coerceAtLeast(16f)
+            val paintApp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 52f * scale; typeface = android.graphics.Typeface.DEFAULT_BOLD; setShadowLayer(10f * scale, 3f * scale, 3f * scale, android.graphics.Color.BLACK) }
+            val paintPage = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 40f * scale; setShadowLayer(10f * scale, 3f * scale, 3f * scale, android.graphics.Color.BLACK) }
+            val appName = "WearAI"
+            val pageText = "@$pageId"
+            canvas.drawText(appName, original.width - padding - paintApp.measureText(appName), original.height - padding - (50f * scale), paintApp)
+            canvas.drawText(pageText, original.width - padding - paintPage.measureText(pageText), original.height - padding, paintPage)
+            val out = ByteArrayOutputStream()
+            result.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (e: Exception) { base64 }
+    }
+
+    fun saveResultImage(context: Context) {
+        val base64 = _resultImageBase64.value ?: return
+        _saveStatus.value = SaveStatus.Saving
+        viewModelScope.launch {
+            try {
+                savedTryOnRepository.insert(SavedTryOn(base64Image = base64, timestamp = System.currentTimeMillis()))
+                _saveStatus.value = SaveStatus.Success
+            } catch (e: Exception) { _saveStatus.value = SaveStatus.Error(e.localizedMessage ?: "Saved to local App History.") }
+        }
+    }
+
+    fun resetSaveStatus() { _saveStatus.value = SaveStatus.Idle }
+
+    fun deleteSavedTryOn(savedTryOn: SavedTryOn) {
+        viewModelScope.launch { savedTryOnRepository.delete(savedTryOn) }
+    }
+
+    fun shareImage(context: Context, base64Str: String) {
+        try {
+            val decodedBytes = Base64.decode(base64Str, Base64.DEFAULT)
+            val bitmap = BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size) ?: return
+            val cachePath = java.io.File(context.cacheDir, "shared_images"); cachePath.mkdirs()
+            val file = java.io.File(cachePath, "shared_tryon.jpg")
+            val stream = FileOutputStream(file); bitmap.compress(Bitmap.CompressFormat.JPEG, 100, stream); stream.close()
+            val authority = "${context.packageName}.fileprovider"
+            val contentUri = androidx.core.content.FileProvider.getUriForFile(context, authority, file)
+            val shareIntent = Intent().apply { action = Intent.ACTION_SEND; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); setDataAndType(contentUri, context.contentResolver.getType(contentUri)); putExtra(Intent.EXTRA_STREAM, contentUri); type = "image/jpeg" }
+            context.startActivity(Intent.createChooser(shareIntent, "Share Try-On Preview"))
+        } catch (e: Exception) { e.printStackTrace() }
+    }
+
+    fun setUserPhoto(uri: Uri?) { _userPhotoUri.value = uri }
+    fun setClothingPhoto(uri: Uri?) { if (uri != null) _clothingPhotoUris.value = _clothingPhotoUris.value + uri }
+    fun setClothingPhotos(uris: List<Uri>) { _clothingPhotoUris.value = uris }
+    fun removeClothingItem(uri: Uri) { _clothingPhotoUris.value = _clothingPhotoUris.value.filter { it != uri } }
+
+    var clothingPhotoUriToCrop: Uri? = null
+    fun verifyScreenshotAndShowCrop(context: Context, uri: Uri) { clothingPhotoUriToCrop = uri; _showCropScreen.value = true }
+    fun dismissScreenshotError() { _screenshotError.value = null }
+    fun dismissCropScreen() { _showCropScreen.value = false }
+    fun applyCroppedImage(uri: Uri) { _clothingPhotoUris.value = _clothingPhotoUris.value + uri; _showCropScreen.value = false; clothingPhotoUriToCrop = null }
+
+    fun processWalletPayment(txHash: String, planName: String, planPrice: String = "") {
+        viewModelScope.launch {
+            _paymentUiState.value = PaymentUiState.CheckingPayment
+            try {
+                val uid = auth.currentUser?.uid
+                if (uid != null) {
+                    val result = paymentRepository.submitPaymentClaim(planName, planPrice, txHash)
+                    if (result.isFailure) { _paymentUiState.value = PaymentUiState.Error("Error: ${result.exceptionOrNull()?.message}"); return@launch }
+                }
+                _paymentUiState.value = PaymentUiState.PaymentSuccess
+            } catch (e: Exception) { _paymentUiState.value = PaymentUiState.Error("Error: ${e.message}") }
+        }
+    }
+
+    fun resetPaymentState() { _paymentUiState.value = PaymentUiState.Idle }
+
+    fun consumeFreeUse() {
+        val uid = auth.currentUser?.uid
+        if (uid != null && !_isSubscribed.value && _freeUsesRemaining.value > 0) {
+            viewModelScope.launch {
+                val profile = userRepository.getUserProfile(uid)
+                if (profile != null) {
+                    val updatedProfile = profile.copy(freeUsesRemaining = (profile.freeUsesRemaining - 1).coerceAtLeast(0))
+                    userRepository.createUserProfile(updatedProfile)
+                    _freeUsesRemaining.value = updatedProfile.freeUsesRemaining
+                }
+            }
+        }
+    }
+
+    fun saveInstagramPageId(pageId: String) {
+        val uid = auth.currentUser?.uid ?: return
+        viewModelScope.launch { userRepository.updateInstagramPageId(uid, pageId); _instagramPageId.value = pageId }
+    }
+
+    fun saveSellerSocial(platform: String, handle: String) {
+        val user = auth.currentUser ?: return
+        viewModelScope.launch {
+            try {
+                FirebaseFirestore.getInstance().collection("sellers").document(user.uid)
+                    .set(mapOf("uid" to user.uid, "email" to (user.email ?: ""), "socialPlatform" to platform, "socialHandle" to handle, "instagramPageId" to handle), SetOptions.merge())
+                    .addOnCompleteListener { loadSellerProfile() }
+            } catch (e: Exception) { e.printStackTrace() }
+        }
+    }
+}

@@ -1,0 +1,193 @@
+<resources>
+    <string name="app_name">wearAi</string>
+    <string name="onboarding_title">Welcome to wearAi</string>
+    <string name="onboarding_desc">Try on clothes virtually using the power of AI.</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_get_started">Get Started</string>
+
+    <!-- Auth -->
+    <string name="auth_signup_title">Create Account</string>
+    <string name="auth_name_hint">Full Name</string>
+    <string name="auth_email_hint">Email Address</string>
+    <string name="auth_phone_hint">Phone Number</string>
+    <string name="auth_send_code">Send Code</string>
+    <string name="auth_verify_title">Verify Phone</string>
+    <string name="auth_code_hint">6-digit Code</string>
+    <string name="auth_verify_btn">Verify</string>
+    <string name="auth_error_invalid_phone">Invalid phone number</string>
+    <string name="auth_error_invalid_code">Invalid code</string>
+
+    <!-- Home -->
+    <string name="home_title">wearAi</string>
+    <string name="home_beta_title">An exclusive preview of WearAI</string>
+    <string name="home_beta_message">You\'re experiencing our first partner release. Your feedback directly shapes the final experience.</string>
+    <string name="home_feedback_open">Share your feedback</string>
+    <string name="home_feedback_hint">Tell us what you think...</string>
+    <string name="home_feedback_send">Send Feedback</string>
+    <string name="home_new_tryon">New Try-On</string>
+    <string name="home_history">Your History</string>
+    <string name="home_free_uses_left">%1$d of 7 free try-ons remaining</string>
+
+    <!-- Try-On -->
+    <string name="tryon_step1_title">Upload Your Photo</string>
+    <string name="tryon_step2_title">Upload Clothing</string>
+    <string name="tryon_select_gallery">Choose from Gallery</string>
+    <string name="tryon_take_photo">Take a Photo</string>
+    <string name="tryon_generate">Generate Preview</string>
+    <string name="tryon_processing">AI is weaving the fabric...</string>
+    <string name="tryon_result_title">Your Preview</string>
+    <string name="tryon_save">Save</string>
+    <string name="tryon_share">Share</string>
+    <string name="tryon_try_another">Try Another</string>
+
+    <!-- Paywall -->
+    <string name="paywall_title">Unlock wearAi Pro</string>
+    <string name="paywall_desc">You\'ve used all your free try-ons. Subscribe for unlimited access.</string>
+    <string name="paywall_monthly">$9.99 / month</string>
+    <string name="paywall_yearly">$49.99 / year</string>
+    <string name="paywall_subscribe">Subscribe Now</string>
+    <string name="paywall_header">WEARAI PREMIUM</string>
+    <string name="paywall_headline">Unlock Your Complete Fashion Studio</string>
+    <string name="paywall_subheadline">Gain unrestricted styling capabilities, premium fits, and limitless virtual styling.</string>
+    <string name="paywall_tab_buyer">Buyer</string>
+    <string name="paywall_tab_business">For Business</string>
+    <string name="paywall_feature_unlimited_previews">Unlimited AI virtual try-on previews</string>
+    <string name="paywall_feature_ultra_high_res">Ultra-high resolution output results</string>
+    <string name="paywall_feature_priority_queue">Lightning-fast priority server queueing</string>
+    <string name="paywall_feature_save_unlimited">Save unlimited outfits to your style log</string>
+    <string name="paywall_feature_generate_codes">Generate Premium Codes for customers</string>
+    <string name="paywall_feature_bulk_apis">Bulk try-on generation APIs (Coming Soon)</string>
+    <string name="paywall_feature_account_manager">Dedicated Account Manager</string>
+    <string name="paywall_feature_custom_branding">Custom branding integration</string>
+    <string name="paywall_business_photo_plans">Business Photo Plans</string>
+    <string name="paywall_have_referral_code">Have a referral code?</string>
+    <string name="paywall_enter_code">Enter Code</string>
+    <string name="paywall_redeem">Redeem</string>
+    <string name="paywall_not_now">NOT NOW, KEEP FREE ACCESS</string>
+    <string name="paywall_buy_credits">BUY</string>
+    <string name="paywall_login_to_buy">LOG IN TO BUY</string>
+    <string name="paywall_must_be_logged_in">You must be logged in to proceed with payment.</string>
+    <string name="paywall_manual_crypto_title">Manual Crypto Payment</string>
+    <string name="paywall_manual_crypto_desc">Please send the exact amount in USDT (TRC20) to this address:</string>
+    <string name="paywall_copy_address">Copy Address</string>
+
+    <!-- Settings -->
+    <string name="settings_title">SETTINGS</string>
+    <string name="settings_dark_mode">Dark Mode</string>
+    <string name="settings_dark_mode_desc">Switch between light and dark theme</string>
+    <string name="settings_language">App Language</string>
+    <string name="settings_language_desc">Select your preferred language</string>
+    <string name="settings_contact_us">Contact Us</string>
+    <string name="settings_logout">LOG OUT</string>
+
+    <!-- Signature Wall -->
+    <string name="sig_wall_btn_title">Signature on the wearAi Wall</string>
+    <string name="sig_wall_title">Signature on the wearAi Wall</string>
+    <string name="sig_wall_placeholder">@ page ID (e.g. brand_name)</string>
+    <string name="sig_wall_choose_frame">Choose Frame Image</string>
+    <string name="sig_wall_frame_selected">Frame Image Selected</string>
+    <string name="sig_wall_clear">Clear</string>
+    <string name="sig_wall_confirm">Confirm Signature</string>
+    <string name="sig_wall_err_inappropriate">Inappropriate image - please upload your product (shoe, bag)</string>
+    <string name="sig_wall_err_empty_sig">Please draw your signature first!</string>
+    <string name="sig_wall_err_empty_page">Please enter @ page ID</string>
+    <string name="sig_wall_vip_title">VIP Frame - $1,000</string>
+    <string name="sig_wall_vip_desc">Your frame becomes your product shape (shoe, bag...). Visible from distance on wall, glowing gold border. Stands out among standard frames.</string>
+    <string name="sig_wall_super_vip_title">Super VIP Billboard - $10,000</string>
+    <string name="sig_wall_super_vip_desc">VIP benefits + clickable frame linking to your store + analytics (e.g. 12.4k visits from wall). Direct advertising to all wall visitors.</string>
+    <string name="sig_wall_saving">Saving signature...</string>
+    <string name="sig_wall_success">Signature uploaded successfully!</string>
+
+    <!-- Scanner & Camera -->
+    <string name="scanner_help_title">How to scan your size</string>
+    <string name="scanner_why_title">Why a battery or ruler?</string>
+    <string name="scanner_guide">Hold a standard AA battery OR a 30 cm ruler in your hand (or place it on your chest). Put it inside the green frame so the whole object is visible and well lit. Then take the photo.</string>
+    <string name="scanner_why_text">The app needs a real-world size reference to measure the clothing and your body. You can use either:\n\n🔋 AA battery — exactly 50.5 mm long and 14.5 mm wide (same in every country).\n\n📏 30 cm ruler — exactly 300 mm long.\n\nBoth are standard everywhere, unlike bank cards. The AI uses the exact size (50.5 mm or 300 mm) to calculate accurate measurements.</string>
+    <string name="scanner_battery_button">🔋 AA Battery (50.5mm)</string>
+    <string name="scanner_ruler_button">📏 30cm Ruler (300mm)</string>
+
+    <!-- Seller Dashboard -->
+    <string name="page_id_info_title">Why enter your Page ID?</string>
+    <string name="page_id_info_text">The buyer also takes a photo holding an AA battery (50.5 mm) or a 30 cm ruler (300 mm) and uploads it. They see the seller\'s clothing on their own body. The AI detects the buyer\'s body measurements based on the battery/ruler size, and based on the clothing size, puts the clothing on the buyer. So the buyer can see the real size of the clothing on their body.</string>
+    <string name="seller_dashboard_title">SELLER DASHBOARD</string>
+    <string name="available_credits">Available Credits: %1$d</string>
+    <string name="refresh_sync">Refresh Sync</string>
+    <string name="page_id_label">Your Page ID (printed on photos)</string>
+    <string name="generate_code">GENERATE CODE (%1$d)</string>
+    <string name="generate_30_codes">GENERATE 30 CODES (%1$d CREDITS)</string>
+    <string name="generating_30_codes">GENERATING 30 CODES…</string>
+    <string name="generate_codes_needs_30_credits">At least 30 credits are required to generate a batch.</string>
+    <string name="referral_codes_batch_generated">%1$d referral codes generated.</string>
+    <string name="generate_code_needs_pack">To receive referral codes, you must buy a pack.</string>
+    <string name="free_test_generate_code_disabled">Free test mode: referral codes are disabled. Buy a pack to generate codes.</string>
+    <string name="no_credits_message">No credits. Buy a pack to generate codes.</string>
+    <string name="scan_size">SCAN SIZE</string>
+    <string name="free_test_title">🎁 Free Test (%1$d tries left)</string>
+    <string name="free_test_desc">Experience the full flow like your customers: upload your photo, add clothing, use the camera — free.</string>
+    <string name="free_test_button">Start Free Test</string>
+    <string name="free_test_used_up">Your free test is finished. Buy a pack to continue.</string>
+    <string name="generated_codes">Generated Codes (%1$d)</string>
+    <string name="status_used">Status: USED</string>
+    <string name="status_active">Status: ACTIVE</string>
+    <string name="created">Created: %1$s</string>
+    <string name="code_copied">Code Copied!</string>
+
+    <!-- Seller referral link (replaces the old quick-generator card) -->
+    <string name="referral_link_title">YOUR REFERRAL LINK</string>
+    <string name="referral_link_help">Put this link on your site. Any buyer who opens it gets one referral code, taken from your available credits.</string>
+    <string name="referral_link_needs_pack">Your link appears here after you buy a pack.</string>
+    <string name="referral_link_preparing">Setting up your link. Tap Refresh Sync to try again.</string>
+    <string name="copy_link">COPY LINK</string>
+    <string name="share_link">SHARE LINK</string>
+    <string name="link_copied">Link Copied!</string>
+    <string name="link_share_title">Share your WearAI referral link</string>
+    <string name="link_pool_ready">%1$d of %2$d codes ready on your link</string>
+    <string name="link_pool_empty">Your link is refilling. It tops itself back up to %1$d codes.</string>
+
+    <!-- Packs & Payment -->
+    <string name="pack_1_title">Pack 1: 10 Codes</string>
+    <string name="pack_2_title">Pack 2: 25 Codes</string>
+    <string name="pack_3_title">Pack 3: 50 Codes</string>
+    <string name="pack_4_title">Pack 4: 120 Codes</string>
+    <string name="creating_payment">Creating payment...</string>
+    <string name="awaiting_payment">⏳ Awaiting Payment</string>
+    <string name="send_exact_amount">Please send exactly %1$s %2$s to the address below:</string>
+    <string name="exact_amount">Exact amount: %1$s %2$s</string>
+    <string name="copy_address_btn">Copy Address</string>
+    <string name="copy_amount_btn">Copy Amount</string>
+    <string name="address_copied">Address copied!</string>
+    <string name="amount_copied">Amount copied! Paste it in your wallet.</string>
+    <string name="open_wallet">Open Wallet (%1$s)</string>
+    <string name="wallet_opened_message">Wallet opened. Address copied — paste it in the USDT (TRC20) send screen.</string>
+    <string name="no_wallet_detected">No wallet app detected — follow the steps below.</string>
+    <string name="wallet_warning">⚠ In your wallet, select the USDT token on the TRON (TRC20) network. Do not change the amount, or the payment won\'t be confirmed.</string>
+    <string name="checking_every_5_seconds">Checking automatically every 5 seconds...</string>
+    <string name="cancel">Cancel</string>
+    <string name="open_wallet_manually">📋 Open your wallet manually</string>
+    <string name="step_1">1) Open your wallet app.</string>
+    <string name="step_2">2) Select USDT on the TRON (TRC20) network.</string>
+    <string name="step_3">3) Paste the address (already copied) and the exact amount: %1$s %2$s.</string>
+    <string name="payment_confirmed">✅ Payment Confirmed!</string>
+    <string name="credits_added">Credits added to your account.</string>
+    <string name="go_to_seller_dashboard">Go to Seller Dashboard</string>
+    <string name="close">Close</string>
+    <string name="try_again">Try Again</string>
+    <string name="id_hint">ID: @myshop</string>
+    <string name="save_id_bottom">Save ID - Displayed at bottom of photo</string>
+    <string name="where_id_title">Where will ID be displayed?</string>
+    <string name="where_id_message">The ID you enter here will appear at the bottom of all try-on photos generated by buyers.\n\nWearAI\nInstagram: %1$s</string>
+    <string name="saved">Saved</string>
+
+    <!-- Buyer Measurements & Help -->
+    <string name="optional_body_measurements">Optional Body Measurements</string>
+    <string name="waist_circumference">Waist Circumference</string>
+    <string name="arm_circumference">Arm Circumference</string>
+    <string name="chest_circumference">Chest Circumference</string>
+    <string name="thigh_circumference">Thigh Circumference</string>
+    <string name="calf_circumference">Calf Circumference</string>
+    <string name="important">Important</string>
+    <string name="measurement_help_text">AI uses the AA battery (50.5 mm) or 30 cm ruler (300 mm) size to detect your body measurements. However, in the photo you upload, some parts may be covered by your current clothing, and AI may not be able to detect the size. Filling these optional fields helps you choose more accurately.</string>
+    <string name="for_more_accurate_selection">For more accurate results, hold an AA battery or a 30 cm ruler in your photo.</string>
+    <string name="camera_help_text">Please hold an AA battery (exactly 50.5 mm) or a 30 cm ruler (exactly 300 mm) in your hand, so that it is neither in front of nor behind your body, but aligned with your body. This allows AI to detect your body size based on the exact object size, which makes the clothing fit more realistically on you.</string>
+    <string name="take_photo">Take Photo</string>
+</resources>

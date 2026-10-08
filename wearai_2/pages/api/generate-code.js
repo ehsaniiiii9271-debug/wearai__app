@@ -1,0 +1,114 @@
+const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
+
+const BATCH_SIZE = 30;
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+function makeCode() {
+    let code = '';
+    for (let i = 0; i < 8; i++) {
+        code += CODE_ALPHABET.charAt(Math.floor(Math.random() * CODE_ALPHABET.length));
+    }
+    return code;
+}
+
+module.exports = async (req, res) => {
+    if (req.method !== 'POST') {
+        return res.status(405).json({ success: false, error: 'Method not allowed' });
+    }
+
+    try {
+        console.log('generate-code body:', req.body); // این Request Body رو تو لاگ نشون میده
+
+        const user = await verifyFirebaseRequest(req);
+
+        // فیکس شد: اگه اپ count نفرستاد، پیشفرض 30 میذاریم
+        let requestedCount = Number(req.body?.count);
+        if (isNaN(requestedCount) || requestedCount <= 0) {
+            requestedCount = BATCH_SIZE;
+        }
+
+        if (requestedCount > BATCH_SIZE) {
+            return res.status(400).json({
+                success: false,
+                error: `Maximum ${BATCH_SIZE} codes per request.`
+            });
+        }
+
+        if (!user.email) {
+            return res.status(400).json({ success: false, error: 'Seller email is unavailable.' });
+        }
+
+        const db = admin.firestore();
+        const sellerRef = db.collection('sellers').doc(user.uid);
+        let generatedCodes = [];
+
+        await db.runTransaction(async (transaction) => {
+            const sellerSnapshot = await transaction.get(sellerRef);
+            const credits = Number(sellerSnapshot.data()?.credits || 0);
+            if (!sellerSnapshot.exists || credits < requestedCount) {
+                const error = new Error('INSUFFICIENT_CREDITS');
+                error.statusCode = 409;
+                throw error;
+            }
+
+            const selectedCodes = [];
+            for (let i = 0; i < requestedCount; i++) {
+                let selectedCode = null;
+                for (let attempt = 0; attempt < 30 && selectedCode === null; attempt++) {
+                    const candidate = makeCode();
+                    if (selectedCodes.includes(candidate)) continue;
+
+                    const [referralSnapshot, codeSnapshot] = await Promise.all([
+                        transaction.get(db.collection('referral_codes').doc(candidate)),
+                        transaction.get(db.collection('codes').doc(candidate))
+                    ]);
+                    if (!referralSnapshot.exists && !codeSnapshot.exists) selectedCode = candidate;
+                }
+                if (!selectedCode) throw new Error('Could not create a unique batch of referral codes.');
+                selectedCodes.push(selectedCode);
+            }
+
+            const createdAt = Date.now();
+            for (const code of selectedCodes) {
+                transaction.set(db.collection('referral_codes').doc(code), {
+                    code,
+                    creatorUid: user.uid,
+                    creatorEmail: user.email.toLowerCase(),
+                    isUsed: false,
+                    usedByUid: null,
+                    usedByEmail: null,
+                    createdAt
+                });
+                transaction.set(db.collection('codes').doc(code), {
+                    code,
+                    creatorUid: user.uid,
+                    creatorEmail: user.email.toLowerCase(),
+                    isUsed: false,
+                    usedByUid: null,
+                    usedByEmail: null,
+                    createdAt: admin.firestore.FieldValue.serverTimestamp()
+                });
+            }
+
+            transaction.update(sellerRef, { credits: credits - requestedCount });
+            generatedCodes = selectedCodes;
+        });
+
+        return res.status(200).json({ success: true, codes: generatedCodes, count: generatedCodes.length });
+    } catch (error) {
+        if (error.message === 'INSUFFICIENT_CREDITS') {
+            return res.status(409).json({ success: false, error: 'At least 30 credits are required.' });
+        }
+
+        const statusCode = error.statusCode || (
+            error.message?.toLowerCase().includes('token') || error.message?.toLowerCase().includes('firebase')
+                ? 401
+                : 500
+        );
+        console.error('generate-code batch error:', error.message);
+        return res.status(statusCode).json({
+            success: false,
+            error: statusCode === 401 ? 'Authentication failed.' : 'Could not generate referral codes.'
+        });
+    }
+};

@@ -1,0 +1,271 @@
+const admin = require('firebase-admin');
+
+// Initialise on first use rather than at import time, matching lib/supabase.js.
+// Eager init here would make the whole function fail to load (and return a 500
+// for every request) whenever the Firebase env vars are missing, which also
+// makes the module impossible to import from a plain `node -e` sanity check.
+function ensureApp() {
+    if (admin.apps.length) return;
+    admin.initializeApp({
+        credential: admin.credential.cert({
+            projectId: process.env.FIREBASE_PROJECT_ID,
+            clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+            privateKey: (process.env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n')
+        })
+    });
+}
+
+// ---------------------------------------------------------------------------
+// The seller's public referral link, backed by the same Firestore pool the rest
+// of the app already uses.
+//
+// Why Firestore and not Postgres: the buyer redeems the code they are handed
+// inside the Android app, and that path (`api/redeem-code.js`) reads
+// `referral_codes/{code}` from Firestore. A code minted anywhere else simply
+// cannot be redeemed. Seller credits (`sellers/{uid}.credits`) and the seller's
+// "Generated Codes" list (`api/list-codes.js`) live there too, so the link has to
+// mint into that same pool or it would be handing out dead codes.
+//
+// The link deliberately does not expose the seller's whole balance: it holds a
+// small open batch (BATCH_SIZE) at a time, so a script cannot walk the link and
+// burn everything the seller paid for.
+// ---------------------------------------------------------------------------
+
+const BATCH_SIZE = 10;
+
+// Top the batch back up once it thins out to this many codes. The brief was
+// "recharge when it reaches one", so the batch visibly drains 10 -> 9 -> ... -> 1
+// and only then refills.
+const REFILL_AT = 1;
+
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+function firestore() {
+    ensureApp();
+    return admin.firestore();
+}
+
+function makeCode() {
+    let code = '';
+    for (let i = 0; i < 8; i++) {
+        code += CODE_ALPHABET.charAt(Math.floor(Math.random() * CODE_ALPHABET.length));
+    }
+    return code;
+}
+
+const poolRef = (publicKey) => firestore().collection('link_pool').doc(publicKey);
+const sellerRef = (uid) => firestore().collection('sellers').doc(uid);
+const codeRef = (code) => firestore().collection('codes').doc(code);
+const referralRef = (code) => firestore().collection('referral_codes').doc(code);
+
+/**
+ * Resolves a pk_live_ key to its seller. Single-field equality, so this needs no
+ * composite index.
+ */
+async function findSellerByPublicKey(publicKey) {
+    const snap = await firestore()
+        .collection('sellers')
+        .where('public_key', '==', publicKey)
+        .limit(1)
+        .get();
+    if (snap.empty) return null;
+    const doc = snap.docs[0];
+    const data = doc.data() || {};
+    return {
+        uid: doc.id,
+        email: (data.email || '').toLowerCase(),
+        name: data.name || '',
+        credits: Number(data.credits || 0)
+    };
+}
+
+function displayName(seller) {
+    if (!seller) return '';
+    if (seller.name && String(seller.name).trim()) return String(seller.name).trim();
+    return seller.email ? seller.email.split('@')[0] : '';
+}
+
+/**
+ * Creates the seller record if it is missing and pins their public key.
+ *
+ * This replaces the old Supabase `provision_seller_purchase` RPC. That RPC no
+ * longer exists (the migration was reverted), so the app's call to
+ * /api/seller-provision was failing with a 500 and the dashboard never received
+ * a key -- which is why the link card stayed empty.
+ *
+ * Credit granting is deliberately NOT done here. Buying a pack is handled by the
+ * payment path, and the admin/test top-up path writes credits itself; having
+ * provisioning also add credits would double-count them.
+ *
+ * An already-registered seller keeps their existing key: rotating it would break
+ * every link they have already published.
+ *
+ * @returns {{uid: string, publicKey: string, credits: number, created: boolean}}
+ */
+async function provisionSeller({ uid, email, name, publicKey }) {
+    const ref = sellerRef(uid);
+
+    return firestore().runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const data = snap.exists ? (snap.data() || {}) : {};
+        const existingKey = typeof data.public_key === 'string' ? data.public_key.trim() : '';
+        const effectiveKey = existingKey || publicKey;
+        const created = !snap.exists;
+
+        const normalisedEmail = String(email || '').toLowerCase();
+
+        tx.set(ref, {
+            uid,
+            email: normalisedEmail,
+            name: (name && String(name).trim()) || normalisedEmail.split('@')[0] || normalisedEmail,
+            public_key: effectiveKey,
+            // Only seed credits on first insert; never reset an existing balance.
+            ...(created ? { credits: 0 } : {}),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        return {
+            uid,
+            publicKey: effectiveKey,
+            credits: Number(data.credits || 0),
+            created
+        };
+    });
+}
+
+async function readPool(publicKey) {
+    const snap = await poolRef(publicKey).get();
+    const data = snap.exists ? snap.data() : {};
+    const open = Array.isArray(data.open) ? data.open.filter((c) => typeof c === 'string' && c) : [];
+    return { open };
+}
+
+/**
+ * Mints codes into the link's open batch until it holds `target` of them, paying
+ * for each one out of the seller's credits.
+ *
+ * Runs as a transaction so two buyers arriving at once cannot overspend the
+ * seller: whichever transaction loses the race is retried and re-reads the
+ * reduced credit balance. Returns how many were actually minted (0 when the
+ * balance is exhausted).
+ *
+ * Each code is written to BOTH `codes/{code}` and `referral_codes/{code}`,
+ * mirroring api/generate-code.js. `codes` is what redemption reads; the
+ * `referral_codes` mirror is what the seller's Generated Codes list shows.
+ */
+async function mintIntoPool({ publicKey, uid, email, target = BATCH_SIZE }) {
+    if (!publicKey || !uid || target < 1) return 0;
+
+    return firestore().runTransaction(async (tx) => {
+        const pRef = poolRef(publicKey);
+        const sRef = sellerRef(uid);
+
+        // Firestore transactions require every read before the first write.
+        const poolSnap = await tx.get(pRef);
+        const sellerSnap = await tx.get(sRef);
+
+        const open = Array.isArray(poolSnap.data()?.open) ? poolSnap.data().open : [];
+        const credits = Number(sellerSnap.data()?.credits || 0);
+
+        const wanted = Math.max(0, target - open.length);
+        const toMint = Math.min(wanted, credits);
+        if (toMint <= 0) return 0;
+
+        const chosen = [];
+        for (let i = 0; i < toMint; i++) {
+            let candidate = null;
+            for (let attempt = 0; attempt < 12 && candidate === null; attempt++) {
+                const guess = makeCode();
+                if (chosen.includes(guess)) continue;
+                const clash = await tx.get(codeRef(guess));
+                if (!clash.exists) candidate = guess;
+            }
+            if (candidate === null) throw new Error('CODE_GENERATION_FAILED');
+            chosen.push(candidate);
+        }
+
+        // referral_codes.createdAt must stay a plain number: list-codes.js sorts
+        // on it numerically and the Android DTO expects a Long.
+        const createdAt = Date.now();
+
+        for (const code of chosen) {
+            tx.set(codeRef(code), {
+                code,
+                creatorUid: uid,
+                creatorEmail: email,
+                isUsed: false,
+                usedByUid: null,
+                source: 'link',
+                createdAt: admin.firestore.FieldValue.serverTimestamp()
+            });
+            tx.set(referralRef(code), {
+                code,
+                creatorUid: uid,
+                isUsed: false,
+                usedByUid: null,
+                source: 'link',
+                createdAt
+            });
+        }
+
+        tx.set(sRef, { credits: admin.firestore.FieldValue.increment(-toMint) }, { merge: true });
+        tx.set(pRef, {
+            publicKey,
+            sellerUid: uid,
+            open: admin.firestore.FieldValue.arrayUnion(...chosen),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        return toMint;
+    });
+}
+
+/**
+ * Hands one code to a buyer email.
+ *
+ * Idempotent: a second call with the same email returns the code already on
+ * record rather than spending another one, which is what makes "one code per
+ * email" hold through a page reload or a double tap.
+ *
+ * The code is NOT marked used here. The buyer still has to open the app and
+ * redeem it, and redeem-code.js rejects anything already flagged used -- marking
+ * it now would hand the buyer a code they could never activate. Taking it out of
+ * `open` is what stops it going to anyone else.
+ */
+async function claimFromPool({ publicKey, email }) {
+    const pRef = poolRef(publicKey);
+    const claimRef = pRef.collection('claims').doc(email);
+
+    return firestore().runTransaction(async (tx) => {
+        const claimSnap = await tx.get(claimRef);
+        if (claimSnap.exists) {
+            return { code: claimSnap.data().code, alreadyClaimed: true };
+        }
+
+        const poolSnap = await tx.get(pRef);
+        const open = Array.isArray(poolSnap.data()?.open) ? poolSnap.data().open : [];
+        if (open.length === 0) throw new Error('NO_CODES_AVAILABLE');
+
+        const code = open[0];
+
+        tx.set(claimRef, {
+            code,
+            email,
+            claimedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+        tx.set(pRef, { open: admin.firestore.FieldValue.arrayRemove(code) }, { merge: true });
+
+        return { code, alreadyClaimed: false };
+    });
+}
+
+module.exports = {
+    BATCH_SIZE,
+    REFILL_AT,
+    findSellerByPublicKey,
+    displayName,
+    provisionSeller,
+    readPool,
+    mintIntoPool,
+    claimFromPool
+};
