@@ -9,3 +9,5 @@ wearai_2/app/build
 wearai_2/build
 node_modules
 .env.local
+.vercel
+.env*
