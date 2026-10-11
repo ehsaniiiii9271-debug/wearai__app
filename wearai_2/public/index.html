@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WearAI · AI Virtual Try-On</title>
-<meta name="description" content="Try clothes on yourself with AI. WearAI on the web for iPhone, iPad and desktop.">
+<meta name="description" content="WearAI on the web — the same AI virtual try-on as the Android app, built for iPhone, iPad and desktop.">
 <meta name="theme-color" content="#0D0D0F">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -14,8 +14,17 @@
 <link rel="icon" href="/webapp/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/webapp/app.css">
+<script>
+  // Apply the saved theme before first paint. The Android app reads the same
+  // preference from SharedPreferences; doing it here avoids a light/dark flash.
+  try {
+    document.documentElement.dataset.theme =
+      localStorage.getItem('wearai_dark_theme') === '1' ? 'dark' : 'light';
+  } catch (e) { document.documentElement.dataset.theme = 'light'; }
+</script>
 </head>
 <body>
+<div id="apk-banner-root"></div>
 <div id="app"></div>
 <div id="toast"></div>
 <div id="modal-root"></div>
@@ -23,6 +32,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script src="/webapp/firebase-config.js"></script>
 <script src="/webapp/app.js"></script>
 </body>

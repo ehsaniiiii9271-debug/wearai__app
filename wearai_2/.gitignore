@@ -46,3 +46,7 @@ node_modules/
 .next/
 .vercel
 .env*
+
+# local tooling (not part of the site)
+.firebase/
+.idea/
