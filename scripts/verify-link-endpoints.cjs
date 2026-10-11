@@ -333,8 +333,12 @@ async function main() {
     // The old behaviour was a 302 into the app; buyers must now stay put.
     check('r.js: no redirect into the app', includes(res.body, 'wearai://'), false);
     check('r.js: posts back to the claim endpoint', includes(res.body, '/api/claim-code'), true);
-    check('r.js: the buyer has to confirm their inbox first', includes(res.body, 'sendSignInLinkToEmail'), true);
+    check('r.js: offers log in and sign up', includes(res.body, 'id="tab-signup"'), true);
+    check('r.js: asks for a password', includes(res.body, 'id="password"'), true);
+    check('r.js: offers Google sign-in', includes(res.body, 'GoogleAuthProvider'), true);
     check('r.js: the claim carries the id token', includes(res.body, 'Authorization'), true);
+    check('r.js: waits for the SDK before using it',
+        includes(res.body, 'SDK_WAIT_MS') && includes(res.body, 'setTimeout(boot, 250)'), true);
 
     const script = String(res.body).match(/<script>([\s\S]*?)<\/script>/);
     check('r.js: exactly one inline script', Array.isArray(script), true);
@@ -414,15 +418,33 @@ async function main() {
     check('security: mismatched token issues no code', res.body.code, undefined);
     check('security: mismatched token spent no credit', creditsLeft(), START_CREDITS);
 
+    // An email/password account arrives unconfirmed, and there is no way to
+    // confirm it without a sending domain, so it is accepted by default --
+    // otherwise every buyer without a Google account would be dead-ended.
     res = makeRes();
     await claimHandler({
         method: 'POST',
         headers: { authorization: 'Bearer buyer:unverified@example.com' },
         body: { pk: PK, email: 'unverified@example.com' }
     }, res);
-    check('security: unconfirmed address -> 403', res.statusCode, 403);
-    check('security: unconfirmed address issues no code', res.body.code, undefined);
-    check('security: unconfirmed address spent no credit', creditsLeft(), START_CREDITS);
+    check('security: an unconfirmed email/password account is accepted by default', res.statusCode, 200);
+    check('security: and it receives a code', /^[A-Z0-9]{8}$/.test(res.body.code), true);
+
+    // Opt in to the stricter rule once a sending domain exists.
+    store = new Map();
+    seedSeller();
+    process.env.REQUIRE_VERIFIED_EMAIL = 'true';
+    res = makeRes();
+    await claimHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer buyer:unverified@example.com' },
+        body: { pk: PK, email: 'unverified@example.com' }
+    }, res);
+    check('security: REQUIRE_VERIFIED_EMAIL refuses it -> 403', res.statusCode, 403);
+    check('security: and that refusal spends no credit', creditsLeft(), START_CREDITS);
+    delete process.env.REQUIRE_VERIFIED_EMAIL;
+    store = new Map();
+    seedSeller();
 
     // The legitimate path still works end to end.
     res = makeRes();
@@ -498,25 +520,30 @@ async function main() {
     await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'shopper@example.com' } }, res);
     check('link mode: a second mail inside the cooldown -> 429', res.statusCode, 429);
 
+    // The page is the same whatever the email configuration is: the buyer signs
+    // in, and the code is issued against that account.
     res = makeRes();
     await rHandler({ method: 'GET', query: { pk: PK } }, res);
-    check('link mode: the page switches to the confirmation flow', includes(res.body, 'var MODE = "link"'), true);
-    // This path must not depend on a third-party script: it is the one that has
-    // to keep working on networks where the Google CDN is slow or blocked.
-    check('link mode: the page loads no third-party script', includes(res.body, 'gstatic.com'), false);
+    check('page: the account flow is used in both configurations',
+        includes(res.body, 'id="password"') && !includes(res.body, 'var MODE'), true);
 
-    // Resend's testing address only delivers to the account owner, so it must
-    // not take over production -- switching to it would fail every real buyer.
-    process.env.RESEND_FROM_EMAIL = 'onboarding@resend.dev';
-    res = makeRes();
-    await rHandler({ method: 'GET', query: { pk: PK } }, res);
-    check('testing sender: the page keeps the working Firebase flow',
-        includes(res.body, 'var MODE = "firebase"'), true);
+    // An ID token owns the request even when a provider is configured for the
+    // other flow, so the account flow is what answers here.
+    store = new Map();
+    seedSeller();
 
     res = makeRes();
-    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'shopper@example.com' } }, res);
-    check('testing sender: the claim still demands a verified token', res.statusCode, 401);
-    process.env.RESEND_FROM_EMAIL = 'codes@example.com';
+    await claimHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer buyer:shopper@example.com' },
+        body: { pk: PK, email: 'shopper@example.com' }
+    }, res);
+    check('policy: a signed-in buyer still gets a code with a provider configured', res.statusCode, 200);
+    check('policy: and it is a code, not a mail request', res.body.step, undefined);
+    check('policy: and it costs one credit', creditsLeft(), START_CREDITS - 10);
+
+    store = new Map();
+    seedSeller();
 
     delete process.env.RESEND_API_KEY;
     delete process.env.RESEND_FROM_EMAIL;
@@ -524,14 +551,9 @@ async function main() {
 
     res = makeRes();
     await rHandler({ method: 'GET', query: { pk: PK } }, res);
-    check('fallback: without a provider the page uses the Firebase flow',
-        includes(res.body, 'var MODE = "firebase"'), true);
-    check('fallback: that mode does load the Firebase SDK', includes(res.body, 'firebase-app-compat'), true);
-    // The SDK is emitted after the inline script, so the page has to wait for it.
-    // Reading window.firebase straight away showed "unavailable" on a healthy
-    // page -- this guards that regression.
-    check('fallback: the page waits for the SDK instead of assuming it',
-        includes(res.body, 'bootFirebaseMode') && includes(res.body, 'setTimeout(bootFirebaseMode'), true);
+    check('page: without a provider the account flow is still what is served',
+        includes(res.body, 'id="password"'), true);
+    check('page: the Firebase SDK is loaded for it', includes(res.body, 'firebase-app-compat'), true);
 
     // ===================== the batch itself =====================
 

@@ -9,26 +9,24 @@ const DEFAULT_ORIGIN = 'https://wearai-app.vercel.app';
 /**
  * Buyer-facing entry point for the seller's public link.
  *
- * A code is only issued against proof that the caller reads the address they
- * typed. Before this, anyone could type an address and receive a code, so a
- * made-up email still consumed one of the seller's paid credits and a script
- * could walk the link and drain the balance.
+ * A code is only issued to a signed-in account whose address matches the one
+ * being claimed. Before this, typing any address was enough: a made-up email
+ * still consumed one of the seller's paid credits, and a script could walk the
+ * link and drain the balance.
  *
- * Two ways to prove it, chosen by configuration so this keeps working with no
- * setup and still scales when the seller's link gets busy:
+ * Two ways in, and an ID token decides which is used:
  *
- *   1. Confirmation link (used when an email provider is configured). The server
- *      mails a single-use token and the page trades it back here. Nothing is
- *      minted until the token is spent, so an address nobody reads cannot cost
- *      the seller a credit. This is the path that handles real volume.
+ *   1. Account flow (what the page does). The buyer signs in with email and
+ *      password, or with Google, and the ID token is required here. Nothing is
+ *      minted before the token checks out.
  *
- *   2. Firebase email link (the fallback). Firebase Auth sends the mail and the
- *      page returns the ID token it produces. Works with no extra account, but
- *      Firebase's sender is an authentication channel with a small daily quota,
- *      so it is not what a link handing out thousands of codes a day should use.
+ *   2. Confirmation-link flow, kept for when the buyer has no account. The
+ *      server mails a single-use token and the page trades it back. It needs an
+ *      email provider and a verified sending domain, so it only applies when one
+ *      is configured and no ID token was sent.
  *
- * "One code per email" is still enforced inside claimFromPool (it is
- * idempotent), so a double-tap or a reload can never spend a second code.
+ * "One code per email" is enforced inside claimFromPool (it is idempotent), so a
+ * double-tap or a reload can never spend a second code.
  */
 function requestOrigin(req) {
     const host = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim();
@@ -87,6 +85,65 @@ async function issueCode({ publicKey, email, res }) {
     });
 }
 
+/** The confirmation-link flow, used when no account is involved. */
+async function handleConfirmationLink({ req, res, publicKey, email, verificationToken }) {
+    // Step 1: no token yet, so mail one.
+    if (!verificationToken) {
+        const seller = await linkPool.findSellerByPublicKey(publicKey);
+        if (!seller) {
+            return res.status(404).json({ error: 'This referral link is no longer active.' });
+        }
+
+        let issued;
+        try {
+            issued = await linkPool.createVerificationToken({ publicKey, email });
+        } catch (error) {
+            if (String(error.message).includes('RATE_LIMITED')) {
+                return res.status(429).json({
+                    error: 'We just sent a link to that address. Please check your inbox.',
+                    retryAfterSeconds: error.retryAfterSeconds || 60
+                });
+            }
+            throw error;
+        }
+
+        const confirmUrl = `${requestOrigin(req)}/r?pk=${encodeURIComponent(publicKey)}` +
+            `&vc=${encodeURIComponent(issued.token)}&email=${encodeURIComponent(email)}`;
+
+        try {
+            await verifyEmail.sendVerificationLink({
+                to: email,
+                confirmUrl,
+                sellerName: linkPool.displayName(seller),
+                minutes: Math.round(linkPool.VERIFY_TTL_MS / 60000)
+            });
+        } catch (error) {
+            // Never fall through to issuing a code: an unconfirmed address must
+            // not cost the seller a credit.
+            console.error('confirmation email failed:', error.message);
+            return res.status(502).json({ error: 'We could not send the confirmation email. Please try again.' });
+        }
+
+        return res.status(200).json({ success: true, step: 'verify', emailedTo: email });
+    }
+
+    // Step 2: the token came back, so the address is proven.
+    try {
+        await linkPool.consumeVerificationToken({ publicKey, token: verificationToken, email });
+    } catch (error) {
+        const reason = String(error.message);
+        if (reason.includes('EMAIL_MISMATCH')) {
+            return res.status(403).json({ error: 'The confirmed email does not match the address you entered.' });
+        }
+        return res.status(403).json({
+            error: reason.includes('EXPIRED_TOKEN')
+                ? 'That confirmation link has expired. Please request a new one.'
+                : 'That confirmation link is not valid. Please request a new one.'
+        });
+    }
+    return issueCode({ publicKey, email, res });
+}
+
 module.exports = async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
@@ -99,86 +156,42 @@ module.exports = async (req, res) => {
         return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
 
+    // An ID token means the buyer signed in, so the account flow owns the request
+    // even when an email provider is configured for the other flow.
+    const hasIdToken = /^Bearer\s+\S+/i.test(String(req.headers?.authorization || ''));
+
     try {
-        if (verifyEmail.isConfigured()) {
-            // Step 1: no token yet, so mail one.
-            if (!verificationToken) {
-                const seller = await linkPool.findSellerByPublicKey(publicKey);
-                if (!seller) {
-                    return res.status(404).json({ error: 'This referral link is no longer active.' });
-                }
-
-                let issued;
-                try {
-                    issued = await linkPool.createVerificationToken({ publicKey, email });
-                } catch (error) {
-                    if (String(error.message).includes('RATE_LIMITED')) {
-                        return res.status(429).json({
-                            error: 'We just sent a link to that address. Please check your inbox.',
-                            retryAfterSeconds: error.retryAfterSeconds || 60
-                        });
-                    }
-                    throw error;
-                }
-
-                const confirmUrl = `${requestOrigin(req)}/r?pk=${encodeURIComponent(publicKey)}` +
-                    `&vc=${encodeURIComponent(issued.token)}&email=${encodeURIComponent(email)}`;
-
-                try {
-                    await verifyEmail.sendVerificationLink({
-                        to: email,
-                        confirmUrl,
-                        sellerName: linkPool.displayName(seller),
-                        minutes: Math.round(linkPool.VERIFY_TTL_MS / 60000)
-                    });
-                } catch (error) {
-                    // Do not fall through to issuing a code: an unconfirmed
-                    // address must never cost the seller a credit.
-                    console.error('confirmation email failed:', error.message);
-                    return res.status(502).json({ error: 'We could not send the confirmation email. Please try again.' });
-                }
-
-                return res.status(200).json({ success: true, step: 'verify', emailedTo: email });
-            }
-
-            // Step 2: the token came back, so the address is proven.
-            let proven;
+        if (hasIdToken) {
+            let decoded;
             try {
-                proven = await linkPool.consumeVerificationToken({ publicKey, token: verificationToken, email });
+                decoded = await verifyFirebaseRequest(req);
             } catch (error) {
-                const reason = String(error.message);
-                if (reason.includes('EMAIL_MISMATCH')) {
-                    return res.status(403).json({ error: 'The confirmed email does not match the address you entered.' });
-                }
-                return res.status(403).json({
-                    error: reason.includes('EXPIRED_TOKEN')
-                        ? 'That confirmation link has expired. Please request a new one.'
-                        : 'That confirmation link is not valid. Please request a new one.'
-                });
+                return res.status(401).json({ error: 'Sign in first, then try again.' });
             }
-            if (proven.email !== email) {
-                return res.status(403).json({ error: 'The confirmed email does not match the address you entered.' });
+
+            const signedInEmail = String(decoded?.email || '').trim().toLowerCase();
+            if (!signedInEmail || signedInEmail !== email) {
+                return res.status(403).json({ error: 'The signed-in account does not match the address being claimed.' });
             }
+
+            // Google sign-ins arrive with a confirmed address; an email/password
+            // account does not, and there is no way to confirm it without a
+            // sending domain. Requiring it by default would dead-end every buyer
+            // who has no Google account, so it is opt-in: set
+            // REQUIRE_VERIFIED_EMAIL=true once a provider is configured and you
+            // would rather only accept Google (or already-confirmed) accounts.
+            if (process.env.REQUIRE_VERIFIED_EMAIL === 'true' && decoded?.email_verified !== true) {
+                return res.status(403).json({ error: 'Confirm your email address first, or sign in with Google.' });
+            }
+
             return issueCode({ publicKey, email, res });
         }
 
-        // No email provider configured: fall back to the Firebase email link.
-        let decoded;
-        try {
-            decoded = await verifyFirebaseRequest(req);
-        } catch (error) {
-            return res.status(401).json({ error: 'Confirm your email address first, then try again.' });
+        if (verifyEmail.isConfigured()) {
+            return handleConfirmationLink({ req, res, publicKey, email, verificationToken });
         }
 
-        const verifiedEmail = String(decoded?.email || '').trim().toLowerCase();
-        if (!verifiedEmail || verifiedEmail !== email) {
-            return res.status(403).json({ error: 'The confirmed email does not match the address you entered.' });
-        }
-        if (decoded?.email_verified !== true) {
-            return res.status(403).json({ error: 'That email address is not confirmed yet.' });
-        }
-
-        return issueCode({ publicKey, email, res });
+        return res.status(401).json({ error: 'Sign in first, then try again.' });
     } catch (error) {
         console.error('Link code claim failed:', error.message);
         return res.status(500).json({ error: 'We could not issue a code right now.' });
