@@ -501,6 +501,9 @@ async function main() {
     res = makeRes();
     await rHandler({ method: 'GET', query: { pk: PK } }, res);
     check('link mode: the page switches to the confirmation flow', includes(res.body, 'var MODE = "link"'), true);
+    // This path must not depend on a third-party script: it is the one that has
+    // to keep working on networks where the Google CDN is slow or blocked.
+    check('link mode: the page loads no third-party script', includes(res.body, 'gstatic.com'), false);
 
     delete process.env.RESEND_API_KEY;
     delete process.env.RESEND_FROM_EMAIL;
@@ -510,6 +513,12 @@ async function main() {
     await rHandler({ method: 'GET', query: { pk: PK } }, res);
     check('fallback: without a provider the page uses the Firebase flow',
         includes(res.body, 'var MODE = "firebase"'), true);
+    check('fallback: that mode does load the Firebase SDK', includes(res.body, 'firebase-app-compat'), true);
+    // The SDK is emitted after the inline script, so the page has to wait for it.
+    // Reading window.firebase straight away showed "unavailable" on a healthy
+    // page -- this guards that regression.
+    check('fallback: the page waits for the SDK instead of assuming it',
+        includes(res.body, 'bootFirebaseMode') && includes(res.body, 'setTimeout(bootFirebaseMode'), true);
 
     // ===================== the batch itself =====================
 

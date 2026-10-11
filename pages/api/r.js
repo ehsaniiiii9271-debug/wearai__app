@@ -14,9 +14,18 @@ function escapeHtml(value) {
 
 // Kept as one self-contained document on purpose: the seller drops this URL
 // straight into their own site (as a link or an <iframe>), so it must not depend
-// on a build step or a separate stylesheet. The Firebase SDK is only needed for
-// the fallback confirmation path; it is harmless to load in either mode.
-function renderShell(body) {
+// on a build step or a separate stylesheet.
+//
+// The Firebase SDK is only emitted for the fallback confirmation path. The
+// provider path needs no third-party script at all, which also means it keeps
+// working on networks where the Google CDN is slow or blocked.
+function renderShell(body, options = {}) {
+    const sdk = options.withFirebaseSdk
+        ? `<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="/webapp/firebase-config.js"></script>`
+        : '';
+
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -58,9 +67,7 @@ function renderShell(body) {
     <p class="brand">WearAI</p>
     ${body}
   </div>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="/webapp/firebase-config.js"></script>
+  ${sdk}
 </body>
 </html>`;
 }
@@ -103,6 +110,7 @@ function renderForm({ sellerName, publicKey, mode }) {
         // 'firebase' = Firebase Auth sends the mail and we take its ID token
         var MODE = ${JSON.stringify(mode)};
         var STORE_KEY = 'wearai_link_email';
+        var SDK_WAIT_MS = 10000;
 
         var emailEl = document.getElementById('email');
         var sendEl = document.getElementById('send');
@@ -115,6 +123,7 @@ function renderForm({ sellerName, publicKey, mode }) {
         var copyEl = document.getElementById('copy');
         var againEl = document.getElementById('again');
         var busy = false;
+        var auth = null;
 
         function setMessage(text, kind) {
           outEl.textContent = text || '';
@@ -200,62 +209,6 @@ function renderForm({ sellerName, publicKey, mode }) {
           });
         }
 
-        var params = null;
-        try { params = new URLSearchParams(window.location.search); } catch (e) {}
-        var knownEmail = (params && params.get('email')) || read(STORE_KEY);
-        if (knownEmail) sentToEl.textContent = knownEmail;
-
-        if (MODE === 'link') {
-          var vc = (params && params.get('vc')) || '';
-          if (vc) {
-            show('sent');
-            try { window.history.replaceState(null, '', '/r?pk=' + encodeURIComponent(pk)); } catch (e) {}
-            claimWithToken(vc, knownEmail);
-            return;
-          }
-          wire();
-          return;
-        }
-
-        var cfg = window.WEARAI_FIREBASE_CONFIG || {};
-        if (!window.firebase || !cfg.apiKey) {
-          setMessage('Email confirmation is unavailable right now. Please tell the seller.', 'error');
-          return;
-        }
-        if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
-        var auth = window.firebase.auth();
-
-        // Returning from the emailed link: finish the sign-in, then claim.
-        if (auth.isSignInWithEmailLink(window.location.href)) {
-          if (!knownEmail) {
-            setMessage('Open the confirmation link on the same device you requested it from.', 'error');
-            show('email');
-            return;
-          }
-          show('sent');
-          sendEl.disabled = true;
-          auth.signInWithEmailLink(knownEmail, window.location.href).then(function (result) {
-            try { window.history.replaceState(null, '', '/r?pk=' + encodeURIComponent(pk)); } catch (e) {}
-            return claimWithUser(result.user);
-          }).catch(function (err) {
-            setMessage(describe(err), 'error');
-            show('email');
-            sendEl.disabled = false;
-          });
-          return;
-        }
-
-        // Already confirmed in this browser for this address: no need to redo it.
-        var current = auth.currentUser;
-        if (current && current.email && current.emailVerified && knownEmail &&
-            current.email.toLowerCase() === knownEmail.toLowerCase()) {
-          show('sent');
-          claimWithUser(current);
-          return;
-        }
-
-        wire();
-
         function requestLink() {
           var email = (emailEl.value || '').trim().toLowerCase();
           if (!/^\\S+@\\S+\\.\\S+$/.test(email)) {
@@ -325,8 +278,76 @@ function renderForm({ sellerName, publicKey, mode }) {
             }
           });
         }
+
+        var params = null;
+        try { params = new URLSearchParams(window.location.search); } catch (e) {}
+        var knownEmail = (params && params.get('email')) || read(STORE_KEY);
+        if (knownEmail) sentToEl.textContent = knownEmail;
+
+        // Provider mode needs nothing from a third party, so it runs immediately.
+        if (MODE === 'link') {
+          var vc = (params && params.get('vc')) || '';
+          if (vc) {
+            show('sent');
+            try { window.history.replaceState(null, '', '/r?pk=' + encodeURIComponent(pk)); } catch (e) {}
+            claimWithToken(vc, knownEmail);
+            return;
+          }
+          wire();
+          return;
+        }
+
+        // Firebase mode: the SDK is emitted at the end of the body, so this
+        // script is parsed before window.firebase exists. Wait for it instead of
+        // assuming it is already there -- reading it too early was showing
+        // "unavailable" on a perfectly healthy page.
+        var waited = 0;
+        function bootFirebaseMode() {
+          var cfg = window.WEARAI_FIREBASE_CONFIG || {};
+          if (!window.firebase || !cfg.apiKey) {
+            waited += 250;
+            if (waited < SDK_WAIT_MS) { window.setTimeout(bootFirebaseMode, 250); return; }
+            setMessage('Email confirmation could not load. Check your connection and try again.', 'error');
+            return;
+          }
+
+          if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
+          auth = window.firebase.auth();
+
+          // Returning from the emailed link: finish the sign-in, then claim.
+          if (auth.isSignInWithEmailLink(window.location.href)) {
+            if (!knownEmail) {
+              setMessage('Open the confirmation link on the same device you requested it from.', 'error');
+              show('email');
+              return;
+            }
+            show('sent');
+            sendEl.disabled = true;
+            auth.signInWithEmailLink(knownEmail, window.location.href).then(function (result) {
+              try { window.history.replaceState(null, '', '/r?pk=' + encodeURIComponent(pk)); } catch (e) {}
+              return claimWithUser(result.user);
+            }).catch(function (err) {
+              setMessage(describe(err), 'error');
+              show('email');
+              sendEl.disabled = false;
+            });
+            return;
+          }
+
+          // Already confirmed in this browser for this address: no need to redo it.
+          var current = auth.currentUser;
+          if (current && current.email && current.emailVerified && knownEmail &&
+              current.email.toLowerCase() === knownEmail.toLowerCase()) {
+            show('sent');
+            claimWithUser(current);
+            return;
+          }
+
+          wire();
+        }
+        bootFirebaseMode();
       })();
-    </script>`);
+    </script>`, { withFirebaseSdk: mode === 'firebase' });
 }
 
 function renderError(title, message) {
