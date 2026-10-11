@@ -1,0 +1,4 @@
+storeFile=wearai-release-key.jks
+storePassword=Ehsan9271J9271
+keyAlias=wearai
+keyPassword=Ehsan9271J9271

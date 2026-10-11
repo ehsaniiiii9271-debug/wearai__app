@@ -1,0 +1,11 @@
+/app
+/gradle
+/.idea
+/.kotlin
+/.gradle
+*.jks
+*.keystore
+*.properties
+*.properties.txt
+*.log
+pages/api/test-*.js
