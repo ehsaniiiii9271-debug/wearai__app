@@ -115,10 +115,13 @@
   /* 3. DOM helpers                                                           */
   /* ======================================================================== */
 
-  const appEl = document.getElementById('app');
-  const toastEl = document.getElementById('toast');
-  const modalEl = document.getElementById('modal-root');
-  const bannerEl = document.getElementById('apk-banner-root');
+  // Resolved in boot(). The Firebase SDK and this bundle are loaded as
+  // beforeInteractive scripts, which Next injects into <head>, so the body and
+  // its mount points do not exist yet when this file is evaluated.
+  let appEl = null;
+  let toastEl = null;
+  let modalEl = null;
+  let bannerEl = null;
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
@@ -823,7 +826,7 @@
   }
 
   function bindApkBanner() {
-    if (!bannerEl.innerHTML) return;
+    if (!bannerEl || !bannerEl.innerHTML) return;
     const get = $('#apk-get', bannerEl);
     if (get) get.onclick = (e) => { e.preventDefault(); downloadApk(); };
     const close = $('#apk-close', bannerEl);
@@ -2813,6 +2816,13 @@
   });
 
   function boot() {
+    appEl = document.getElementById('app');
+    // Not the SPA shell (for example Next's own 404): nothing to boot.
+    if (!appEl) return;
+    toastEl = document.getElementById('toast');
+    modalEl = document.getElementById('modal-root');
+    bannerEl = document.getElementById('apk-banner-root');
+
     applyTheme();
     bannerEl.innerHTML = apkBanner();
     bindApkBanner();

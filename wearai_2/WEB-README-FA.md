@@ -11,14 +11,24 @@
 
 | فایل | نقش |
 |---|---|
-| `public/index.html` | پوسته‌ی سایت. تنها صفحه‌ای که در `/` سرو می‌شود |
+| `pages/_document.js` | پوسته‌ی سایت (تگ‌های head، نقاط mount و اسکریپت‌های بوت). `/` یک روت واقعی Next است |
+| `pages/index.js` | صفحه‌ی خانه؛ فقط `<title>` را می‌دهد |
 | `public/webapp/app.js` | کل اپ وب (روتر + همه‌ی اسکرین‌ها) |
 | `public/webapp/app.css` | تم لوکس طلایی، پورت‌شده از `ui/theme/Color.kt` |
 | `public/webapp/firebase-config.js` | کلیدهای Firebase وب + ایمیل ادمین + آدرس APK |
 | `pages/api/measure.js` | آنالیز سایز با Gemini، سمت سرور (نسخه‌ی وب `GeminiMeasurementService`) |
 | `public/version.json` | آخرین نسخه و لینک APK — همان فایلی که `UpdateManager` می‌خواند |
 
-فایل‌های سایت قبلی (`public/landing.html` و `public/webapp/app.js` نسخه‌ی قبلی) حذف شدند.
+**نکته‌ی مهم درباره‌ی روتینگ:** پوسته از `pages/_document.js` می‌آید، نه از یک فایل
+استاتیک `public/index.html`. قبلاً `/` با rewrite به `/index.html` وصل می‌شد؛ این کار
+لوکال جواب می‌داد ولی روی ورسل ۴۰۴ می‌داد، چون ورسل وقتی یک روت مالک `/` باشد فایل
+استاتیک `index.html` را در آن مسیر سرو نمی‌کند. الان `/` خودش یک صفحه‌ی Next است و
+لوکال و ورسل یکسان رفتار می‌کنند. فایل‌های سایت قبلی (`public/landing.html` و
+`public/webapp/app.js` نسخه‌ی قبلی) حذف شدند.
+
+**تنظیم ورسل:** Root Directory این پروژه باید روی `wearai_2` باشد. اگر `null` بماند،
+ورسل از ریشه‌ی ریپو بیلد می‌کند که `pages/` ندارد و بیلد با
+`Couldn't find any pages or app directory` شکست می‌خورد.
 
 ## نقشه‌ی اسکرین‌ها (نام‌ها عیناً مطابق NavGraph اندروید)
 
