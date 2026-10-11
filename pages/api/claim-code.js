@@ -1,63 +1,75 @@
 const linkPool = require('../../lib/link-pool');
+const verifyEmail = require('../../lib/verify-email');
 const { verifyFirebaseRequest } = require('../../lib/supabase');
 
 const PK_PATTERN = /^pk_live_[A-Za-z0-9_-]{1,}$/;
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/;
+const DEFAULT_ORIGIN = 'https://wearai-app.vercel.app';
 
 /**
  * Buyer-facing entry point for the seller's public link.
  *
- * The caller has to prove it controls the inbox before a code is handed over.
- * The page signs the buyer in with a Firebase email link, and the resulting ID
- * token is required here. Before this check existed, typing any address was
- * enough to receive a code: a made-up email still consumed one of the seller's
- * paid credits, and nothing stopped a script from walking the link and draining
- * the balance.
+ * A code is only issued against proof that the caller reads the address they
+ * typed. Before this, anyone could type an address and receive a code, so a
+ * made-up email still consumed one of the seller's paid credits and a script
+ * could walk the link and drain the balance.
  *
- * The token must carry the same address that is being claimed, and Firebase must
- * report that address as verified. Nothing is minted before that point, so an
- * address nobody controls can no longer cost the seller a credit.
+ * Two ways to prove it, chosen by configuration so this keeps working with no
+ * setup and still scales when the seller's link gets busy:
+ *
+ *   1. Confirmation link (used when an email provider is configured). The server
+ *      mails a single-use token and the page trades it back here. Nothing is
+ *      minted until the token is spent, so an address nobody reads cannot cost
+ *      the seller a credit. This is the path that handles real volume.
+ *
+ *   2. Firebase email link (the fallback). Firebase Auth sends the mail and the
+ *      page returns the ID token it produces. Works with no extra account, but
+ *      Firebase's sender is an authentication channel with a small daily quota,
+ *      so it is not what a link handing out thousands of codes a day should use.
  *
  * "One code per email" is still enforced inside claimFromPool (it is
  * idempotent), so a double-tap or a reload can never spend a second code.
  */
-module.exports = async (req, res) => {
-    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+function requestOrigin(req) {
+    const host = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim();
+    if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) return DEFAULT_ORIGIN;
+    return `https://${host}`;
+}
 
-    const publicKey = String(req.body?.pk || '').trim();
-    const email = String(req.body?.email || '').trim().toLowerCase();
-
-    if (!PK_PATTERN.test(publicKey)) return res.status(400).json({ error: 'Invalid seller key' });
-    if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
-        return res.status(400).json({ error: 'Please enter a valid email address.' });
+async function issueCode({ publicKey, email, res }) {
+    const seller = await linkPool.findSellerByPublicKey(publicKey);
+    if (!seller) {
+        return res.status(404).json({ error: 'This referral link is no longer active.' });
     }
 
-    let decoded;
+    // Bootstrap only. The batch is meant to visibly drain 10 -> 9 -> ... -> 1
+    // and only then be restocked, so topping it up on every claim would pin it
+    // at 9 forever and the seller would never see the recharge.
+    const before = await linkPool.readPool(publicKey);
+    if (before.open.length === 0) {
+        await linkPool.mintIntoPool({
+            publicKey,
+            uid: seller.uid,
+            email: seller.email,
+            target: linkPool.BATCH_SIZE
+        });
+    }
+
+    let claim;
     try {
-        decoded = await verifyFirebaseRequest(req);
+        claim = await linkPool.claimFromPool({ publicKey, email });
     } catch (error) {
-        return res.status(401).json({ error: 'Confirm your email address first, then try again.' });
-    }
-
-    const verifiedEmail = String(decoded?.email || '').trim().toLowerCase();
-    if (!verifiedEmail || verifiedEmail !== email) {
-        return res.status(403).json({ error: 'The confirmed email does not match the address you entered.' });
-    }
-    if (decoded?.email_verified !== true) {
-        return res.status(403).json({ error: 'That email address is not confirmed yet.' });
-    }
-
-    try {
-        const seller = await linkPool.findSellerByPublicKey(publicKey);
-        if (!seller) {
-            return res.status(404).json({ error: 'This referral link is no longer active.' });
+        if (String(error.message).includes('NO_CODES_AVAILABLE')) {
+            return res.status(409).json({ error: 'No codes are available on this link right now.' });
         }
+        throw error;
+    }
 
-        // Bootstrap only. The batch is meant to visibly drain 10 -> 9 -> ... -> 1
-        // and only then be restocked, so topping it up on every claim would pin it
-        // at 9 forever and the seller would never see the recharge.
-        const before = await linkPool.readPool(publicKey);
-        if (before.open.length === 0) {
+    // Auto top-up. Reading the pool again (rather than assuming) keeps this
+    // correct when several buyers claim at the same moment.
+    if (!claim.alreadyClaimed) {
+        const after = await linkPool.readPool(publicKey);
+        if (after.open.length <= linkPool.REFILL_AT) {
             await linkPool.mintIntoPool({
                 publicKey,
                 uid: seller.uid,
@@ -65,37 +77,108 @@ module.exports = async (req, res) => {
                 target: linkPool.BATCH_SIZE
             });
         }
+    }
 
-        let claim;
-        try {
-            claim = await linkPool.claimFromPool({ publicKey, email });
-        } catch (error) {
-            if (String(error.message).includes('NO_CODES_AVAILABLE')) {
-                return res.status(409).json({ error: 'No codes are available on this link right now.' });
+    return res.status(200).json({
+        success: true,
+        code: claim.code,
+        sellerName: linkPool.displayName(seller),
+        alreadyClaimed: claim.alreadyClaimed
+    });
+}
+
+module.exports = async (req, res) => {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+    const publicKey = String(req.body?.pk || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const verificationToken = String(req.body?.vc || '').trim();
+
+    if (!PK_PATTERN.test(publicKey)) return res.status(400).json({ error: 'Invalid seller key' });
+    if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    try {
+        if (verifyEmail.isConfigured()) {
+            // Step 1: no token yet, so mail one.
+            if (!verificationToken) {
+                const seller = await linkPool.findSellerByPublicKey(publicKey);
+                if (!seller) {
+                    return res.status(404).json({ error: 'This referral link is no longer active.' });
+                }
+
+                let issued;
+                try {
+                    issued = await linkPool.createVerificationToken({ publicKey, email });
+                } catch (error) {
+                    if (String(error.message).includes('RATE_LIMITED')) {
+                        return res.status(429).json({
+                            error: 'We just sent a link to that address. Please check your inbox.',
+                            retryAfterSeconds: error.retryAfterSeconds || 60
+                        });
+                    }
+                    throw error;
+                }
+
+                const confirmUrl = `${requestOrigin(req)}/r?pk=${encodeURIComponent(publicKey)}` +
+                    `&vc=${encodeURIComponent(issued.token)}&email=${encodeURIComponent(email)}`;
+
+                try {
+                    await verifyEmail.sendVerificationLink({
+                        to: email,
+                        confirmUrl,
+                        sellerName: linkPool.displayName(seller),
+                        minutes: Math.round(linkPool.VERIFY_TTL_MS / 60000)
+                    });
+                } catch (error) {
+                    // Do not fall through to issuing a code: an unconfirmed
+                    // address must never cost the seller a credit.
+                    console.error('confirmation email failed:', error.message);
+                    return res.status(502).json({ error: 'We could not send the confirmation email. Please try again.' });
+                }
+
+                return res.status(200).json({ success: true, step: 'verify', emailedTo: email });
             }
-            throw error;
-        }
 
-        // Auto top-up. Reading the pool again (rather than assuming) keeps this
-        // correct when several buyers claim at the same moment.
-        if (!claim.alreadyClaimed) {
-            const after = await linkPool.readPool(publicKey);
-            if (after.open.length <= linkPool.REFILL_AT) {
-                await linkPool.mintIntoPool({
-                    publicKey,
-                    uid: seller.uid,
-                    email: seller.email,
-                    target: linkPool.BATCH_SIZE
+            // Step 2: the token came back, so the address is proven.
+            let proven;
+            try {
+                proven = await linkPool.consumeVerificationToken({ publicKey, token: verificationToken, email });
+            } catch (error) {
+                const reason = String(error.message);
+                if (reason.includes('EMAIL_MISMATCH')) {
+                    return res.status(403).json({ error: 'The confirmed email does not match the address you entered.' });
+                }
+                return res.status(403).json({
+                    error: reason.includes('EXPIRED_TOKEN')
+                        ? 'That confirmation link has expired. Please request a new one.'
+                        : 'That confirmation link is not valid. Please request a new one.'
                 });
             }
+            if (proven.email !== email) {
+                return res.status(403).json({ error: 'The confirmed email does not match the address you entered.' });
+            }
+            return issueCode({ publicKey, email, res });
         }
 
-        return res.status(200).json({
-            success: true,
-            code: claim.code,
-            sellerName: linkPool.displayName(seller),
-            alreadyClaimed: claim.alreadyClaimed
-        });
+        // No email provider configured: fall back to the Firebase email link.
+        let decoded;
+        try {
+            decoded = await verifyFirebaseRequest(req);
+        } catch (error) {
+            return res.status(401).json({ error: 'Confirm your email address first, then try again.' });
+        }
+
+        const verifiedEmail = String(decoded?.email || '').trim().toLowerCase();
+        if (!verifiedEmail || verifiedEmail !== email) {
+            return res.status(403).json({ error: 'The confirmed email does not match the address you entered.' });
+        }
+        if (decoded?.email_verified !== true) {
+            return res.status(403).json({ error: 'That email address is not confirmed yet.' });
+        }
+
+        return issueCode({ publicKey, email, res });
     } catch (error) {
         console.error('Link code claim failed:', error.message);
         return res.status(500).json({ error: 'We could not issue a code right now.' });

@@ -435,6 +435,82 @@ async function main() {
     check('security: confirmed address gets a code', /^[A-Z0-9]{8}$/.test(res.body.code), true);
     check('security: confirmed address paid one credit', creditsLeft(), START_CREDITS - 10);
 
+    // ===================== email-provider confirmation path =====================
+    //
+    // With an email provider configured the server mails a single-use token and
+    // the page trades it back for a code. This is the path that scales to a busy
+    // link, so it gets the same abuse checks as the Firebase fallback.
+
+    const realFetch = global.fetch;
+    let sentMail = null;
+    process.env.RESEND_API_KEY = 'test-key';
+    process.env.RESEND_FROM_EMAIL = 'codes@example.com';
+    global.fetch = async (url, options) => {
+        if (String(url).includes('api.resend.com')) {
+            sentMail = JSON.parse(options.body);
+            return { ok: true, status: 200, text: async () => '' };
+        }
+        return realFetch(url, options);
+    };
+
+    store = new Map();
+    seedSeller();
+
+    res = makeRes();
+    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'shopper@example.com' } }, res);
+    check('link mode: asking for a code sends a confirmation mail', res.statusCode, 200);
+    check('link mode: the response only asks for confirmation', res.body.step, 'verify');
+    check('link mode: no code is returned yet', res.body.code, undefined);
+    check('link mode: nothing minted before confirmation', openCodes().length, 0);
+    check('link mode: no credit spent before confirmation', creditsLeft(), START_CREDITS);
+    check('link mode: the mail went to the buyer', sentMail && sentMail.to, ['shopper@example.com']);
+
+    const confirmUrl = sentMail ? (String(sentMail.html).match(/href="([^"]+)"/) || [])[1] : '';
+    // The href is HTML-escaped in the mail body, which is correct for markup but
+    // has to be decoded before it is parsed as a URL.
+    const decodedUrl = confirmUrl ? confirmUrl.replace(/&amp;/g, '&') : '';
+    const token = decodedUrl ? new URL(decodedUrl).searchParams.get('vc') : '';
+    check('link mode: the mail carries a single-use token', /^[a-f0-9]{48}$/.test(token || ''), true);
+
+    res = makeRes();
+    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'shopper@example.com', vc: 'not-a-real-token' } }, res);
+    check('link mode: a bogus token -> 403', res.statusCode, 403);
+    check('link mode: a bogus token spends no credit', creditsLeft(), START_CREDITS);
+
+    res = makeRes();
+    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'someone-else@example.com', vc: token } }, res);
+    check('link mode: a token used for another address -> 403', res.statusCode, 403);
+    check('link mode: a mismatched token spends no credit', creditsLeft(), START_CREDITS);
+
+    res = makeRes();
+    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'shopper@example.com', vc: token } }, res);
+    check('link mode: the real token -> 200', res.statusCode, 200);
+    check('link mode: the real token yields a code', /^[A-Z0-9]{8}$/.test(res.body.code), true);
+    check('link mode: a confirmed buyer paid one credit', creditsLeft(), START_CREDITS - 10);
+
+    res = makeRes();
+    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'shopper@example.com', vc: token } }, res);
+    check('link mode: replaying the token -> 403', res.statusCode, 403);
+    check('link mode: replaying spends nothing more', creditsLeft(), START_CREDITS - 10);
+
+    // One address cannot be used to flood an inbox.
+    res = makeRes();
+    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'shopper@example.com' } }, res);
+    check('link mode: a second mail inside the cooldown -> 429', res.statusCode, 429);
+
+    res = makeRes();
+    await rHandler({ method: 'GET', query: { pk: PK } }, res);
+    check('link mode: the page switches to the confirmation flow', includes(res.body, 'var MODE = "link"'), true);
+
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
+    global.fetch = realFetch;
+
+    res = makeRes();
+    await rHandler({ method: 'GET', query: { pk: PK } }, res);
+    check('fallback: without a provider the page uses the Firebase flow',
+        includes(res.body, 'var MODE = "firebase"'), true);
+
     // ===================== the batch itself =====================
 
     store = new Map();
