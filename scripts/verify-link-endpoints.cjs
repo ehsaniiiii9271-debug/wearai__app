@@ -505,6 +505,19 @@ async function main() {
     // to keep working on networks where the Google CDN is slow or blocked.
     check('link mode: the page loads no third-party script', includes(res.body, 'gstatic.com'), false);
 
+    // Resend's testing address only delivers to the account owner, so it must
+    // not take over production -- switching to it would fail every real buyer.
+    process.env.RESEND_FROM_EMAIL = 'onboarding@resend.dev';
+    res = makeRes();
+    await rHandler({ method: 'GET', query: { pk: PK } }, res);
+    check('testing sender: the page keeps the working Firebase flow',
+        includes(res.body, 'var MODE = "firebase"'), true);
+
+    res = makeRes();
+    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'shopper@example.com' } }, res);
+    check('testing sender: the claim still demands a verified token', res.statusCode, 401);
+    process.env.RESEND_FROM_EMAIL = 'codes@example.com';
+
     delete process.env.RESEND_API_KEY;
     delete process.env.RESEND_FROM_EMAIL;
     global.fetch = realFetch;

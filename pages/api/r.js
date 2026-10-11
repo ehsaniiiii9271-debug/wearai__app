@@ -35,31 +35,35 @@ function renderShell(body, options = {}) {
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body{margin:0;background:#0A0A0C;color:#fff;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  body{margin:0;background:#0D0D0F;color:#F5F1E8;
+       font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
        min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-  .card{width:100%;max-width:420px;background:#15151A;border:1px solid rgba(255,255,255,.08);border-radius:20px;padding:26px 22px}
-  .brand{font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:rgba(255,255,255,.42);text-align:center;margin:0 0 14px}
-  h1{font-size:21px;line-height:1.25;margin:0 0 8px;text-align:center}
-  .sub{color:rgba(255,255,255,.55);font-size:14px;line-height:1.5;text-align:center;margin:0 0 20px}
-  label{display:block;font-size:12px;color:rgba(255,255,255,.5);margin:0 0 6px}
-  input{width:100%;height:50px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#0E0E12;color:#fff;
-        padding:0 14px;font-size:16px;outline:none}
-  input:focus{border-color:rgba(255,255,255,.42)}
-  #send{width:100%;height:50px;margin-top:14px;border:0;border-radius:999px;background:#fff;color:#000;font-weight:700;
-      font-size:15px;cursor:pointer}
-  #send:disabled{opacity:.55;cursor:default}
-  .code{margin-top:18px;background:#fff;color:#000;border-radius:14px;padding:18px 14px;text-align:center;
-        font-size:26px;font-weight:800;letter-spacing:.12em;word-break:break-all}
-  .hint{margin-top:14px;font-size:13px;line-height:1.5;color:rgba(255,255,255,.55);text-align:center}
+  .card{width:100%;max-width:420px;background:#17171B;border:1px solid rgba(255,255,255,.12);
+        border-radius:24px;padding:28px 24px}
+  .brand{font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:#D4AF37;
+         text-align:center;margin:0 0 16px;font-weight:700}
+  h1{font-size:22px;line-height:1.25;margin:0 0 8px;text-align:center;font-weight:700;color:#F5F1E8}
+  .sub{color:#B8B3A7;font-size:14px;line-height:1.5;text-align:center;margin:0 0 22px}
+  label{display:block;font-size:12px;color:#B8B3A7;margin:0 0 6px}
+  input{width:100%;height:52px;border-radius:16px;border:1px solid #6B6B70;background:#232329;color:#F5F1E8;
+        padding:0 16px;font-size:16px;outline:none;transition:border-color .15s}
+  input:focus{border-color:#E8C766}
+  #send{width:100%;height:52px;margin-top:16px;border:0;border-radius:999px;
+      background:linear-gradient(90deg,#E8C766,#D4AF37,#B8860B);color:#1A1300;font-weight:700;
+      font-size:15px;letter-spacing:.5px;cursor:pointer}
+  #send:disabled{opacity:.5;cursor:default}
+  .code{margin-top:18px;background:#FFFFFF;color:#0D0D0F;border:2px solid #D4AF37;border-radius:16px;
+        padding:18px 14px;text-align:center;font-size:26px;font-weight:800;letter-spacing:.12em;word-break:break-all}
+  .hint{margin-top:14px;font-size:13px;line-height:1.5;color:#B8B3A7;text-align:center}
   .msg{margin-top:14px;font-size:13px;line-height:1.5;text-align:center;min-height:18px}
-  .msg.error{color:#FF6B6B}
-  .msg.ok{color:#3DDC84}
-  #copy{width:100%;height:44px;margin-top:10px;border-radius:999px;background:transparent;color:#fff;font-weight:600;
-        border:1px solid rgba(255,255,255,.22);cursor:pointer;font-size:14px}
-  .linkish{margin:14px auto 0;display:block;background:none;border:0;color:rgba(255,255,255,.5);
+  .msg.error{color:#EF5350}
+  .msg.ok{color:#22C55E}
+  #copy{width:100%;height:46px;margin-top:10px;border-radius:999px;background:transparent;color:#D4AF37;
+        font-weight:700;border:1px solid rgba(212,175,55,.45);cursor:pointer;font-size:14px}
+  .linkish{margin:14px auto 0;display:block;background:none;border:0;color:#B8B3A7;
            font-size:13px;text-decoration:underline;cursor:pointer}
-  .steps{margin:16px 0 0;padding-left:18px;color:rgba(255,255,255,.55);font-size:13px;line-height:1.7}
-  .steps strong{color:rgba(255,255,255,.8);font-weight:600}
+  .steps{margin:18px 0 0;padding-left:18px;color:#B8B3A7;font-size:13px;line-height:1.7}
+  .steps strong{color:#F5F1E8;font-weight:600}
 </style>
 </head>
 <body>
