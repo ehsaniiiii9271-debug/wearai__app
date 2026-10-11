@@ -46,3 +46,12 @@ node_modules/
 .next/
 .vercel
 .env*
+
+# local tooling (not part of the site)
+.firebase/
+.idea/
+
+# Keystore credentials (kept out of the repo on purpose)
+key.properties.txt
+# The released APK is served from public/, so it must stay in the repo
+!public/wearAi.v*.apk
