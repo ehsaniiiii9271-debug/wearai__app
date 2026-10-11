@@ -135,18 +135,28 @@ require.cache[SUPABASE_ENTRY] = {
     exports: {
         admin: require(ADMIN_ENTRY),
         async verifyFirebaseRequest(req) {
-            if (req.headers?.authorization !== 'Bearer test-seller-token') {
-                throw new Error('Missing Firebase bearer token');
+            const header = req.headers?.authorization || '';
+            if (header === 'Bearer test-seller-token') {
+                return { uid: 'seller-uid-1', email: 'seller@example.com', email_verified: true };
             }
-            return { uid: 'seller-uid-1', email: 'seller@example.com' };
+            // The referral link proves the inbox with a Firebase email-link ID
+            // token. The stub encodes the confirmed address in the token so the
+            // "token must match the address being claimed" check is exercised;
+            // an address starting with "unverified" comes back unconfirmed.
+            const buyer = header.match(/^Bearer buyer:(.+)$/);
+            if (buyer) {
+                const email = buyer[1].trim().toLowerCase();
+                return { uid: `buyer-${email}`, email, email_verified: !email.startsWith('unverified') };
+            }
+            throw new Error('Missing Firebase bearer token');
         }
     }
 };
 
-const generateCodeHandler = require(path.join(PROJECT, 'api', 'generate-code.js'));
-const listCodesHandler = require(path.join(PROJECT, 'api', 'list-codes.js'));
-const rHandler = require(path.join(PROJECT, 'api', 'r.js'));
-const claimHandler = require(path.join(PROJECT, 'api', 'claim-code.js'));
+const generateCodeHandler = require(path.join(PROJECT, 'pages', 'api', 'generate-code.js'));
+const listCodesHandler = require(path.join(PROJECT, 'pages', 'api', 'list-codes.js'));
+const rHandler = require(path.join(PROJECT, 'pages', 'api', 'r.js'));
+const claimHandler = require(path.join(PROJECT, 'pages', 'api', 'claim-code.js'));
 
 // ---------------------------------------------------------------------------
 // Test doubles and assertions
@@ -188,7 +198,13 @@ function seedSeller(credits = START_CREDITS, publicKey = PK, uid = SELLER_UID) {
 }
 const creditsLeft = () => store.get(`sellers/${SELLER_UID}`).credits;
 const openCodes = () => (store.get(`link_pool/${PK}`)?.open || []);
-const claim = (email) => claimHandler({ method: 'POST', body: { pk: PK, email } }, makeRes());
+// The link now proves the inbox before issuing anything, so a claim carries the
+// buyer's email-link ID token; the stub encodes the confirmed address in it.
+const claim = (email) => claimHandler({
+    method: 'POST',
+    headers: { authorization: `Bearer buyer:${String(email).trim().toLowerCase()}` },
+    body: { pk: PK, email }
+}, makeRes());
 
 async function main() {
     // ===================== authenticated 30-code batch generation =====================
@@ -223,10 +239,12 @@ async function main() {
     await generateCodeHandler({
         method: 'POST',
         headers: { authorization: 'Bearer test-seller-token' },
-        body: { count: 29 }
+        body: { count: 31 }
     }, batchRes);
-    check('generate-code: non-30 batch -> 400', batchRes.statusCode, 400);
-    check('generate-code: invalid batch does not write codes', store.size, codesBeforeInvalidBatch);
+    // generate-code.js documents "Maximum 30 codes per request" and only rejects
+    // anything larger; the Android dashboard always asks for 30.
+    check('generate-code: more than 30 in one request -> 400', batchRes.statusCode, 400);
+    check('generate-code: an over-large batch does not write codes', store.size, codesBeforeInvalidBatch);
 
     store = new Map();
     seedSeller(29);
@@ -315,6 +333,8 @@ async function main() {
     // The old behaviour was a 302 into the app; buyers must now stay put.
     check('r.js: no redirect into the app', includes(res.body, 'wearai://'), false);
     check('r.js: posts back to the claim endpoint', includes(res.body, '/api/claim-code'), true);
+    check('r.js: the buyer has to confirm their inbox first', includes(res.body, 'sendSignInLinkToEmail'), true);
+    check('r.js: the claim carries the id token', includes(res.body, 'Authorization'), true);
 
     const script = String(res.body).match(/<script>([\s\S]*?)<\/script>/);
     check('r.js: exactly one inline script', Array.isArray(script), true);
@@ -361,9 +381,59 @@ async function main() {
     check('claim: over-long email -> 400', res.statusCode, 400);
 
     res = makeRes();
-    await claimHandler({ method: 'POST', body: { pk: 'pk_live_nobody', email: 'a@b.co' } }, res);
+    await claimHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer buyer:a@b.co' },
+        body: { pk: 'pk_live_nobody', email: 'a@b.co' }
+    }, res);
     check('claim: unknown seller -> 404', res.statusCode, 404);
     check('claim: unknown seller leaks nothing', includes(res.body.error, 'pk_live_nobody'), false);
+
+    // ---------------------------------------------------------------------
+    // The hole this endpoint used to have: anyone who typed an address was
+    // handed a code, so a made-up email still cost the seller a credit and a
+    // script could walk the link. A code now requires proof of the inbox.
+    // ---------------------------------------------------------------------
+    store = new Map();
+    seedSeller();
+
+    res = makeRes();
+    await claimHandler({ method: 'POST', headers: {}, body: { pk: PK, email: 'fake@example.com' } }, res);
+    check('security: no token -> 401', res.statusCode, 401);
+    check('security: no token issues no code', res.body.code, undefined);
+    check('security: no token minted nothing', openCodes().length, 0);
+    check('security: no token spent no credit', creditsLeft(), START_CREDITS);
+
+    res = makeRes();
+    await claimHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer buyer:someone-else@example.com' },
+        body: { pk: PK, email: 'fake@example.com' }
+    }, res);
+    check('security: token for another address -> 403', res.statusCode, 403);
+    check('security: mismatched token issues no code', res.body.code, undefined);
+    check('security: mismatched token spent no credit', creditsLeft(), START_CREDITS);
+
+    res = makeRes();
+    await claimHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer buyer:unverified@example.com' },
+        body: { pk: PK, email: 'unverified@example.com' }
+    }, res);
+    check('security: unconfirmed address -> 403', res.statusCode, 403);
+    check('security: unconfirmed address issues no code', res.body.code, undefined);
+    check('security: unconfirmed address spent no credit', creditsLeft(), START_CREDITS);
+
+    // The legitimate path still works end to end.
+    res = makeRes();
+    await claimHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer buyer:real@example.com' },
+        body: { pk: PK, email: 'real@example.com' }
+    }, res);
+    check('security: confirmed address -> 200', res.statusCode, 200);
+    check('security: confirmed address gets a code', /^[A-Z0-9]{8}$/.test(res.body.code), true);
+    check('security: confirmed address paid one credit', creditsLeft(), START_CREDITS - 10);
 
     // ===================== the batch itself =====================
 
@@ -513,7 +583,11 @@ async function main() {
     check('provision: the fresh link names the seller', chainR.body.sellerName, 'Chain Seller');
 
     const chainClaim = makeRes();
-    await claimHandler({ method: 'POST', body: { pk: 'pk_live_chain777', email: 'shopper@example.com' } }, chainClaim);
+    await claimHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer buyer:shopper@example.com' },
+        body: { pk: 'pk_live_chain777', email: 'shopper@example.com' }
+    }, chainClaim);
     check('provision: a code can be claimed from the fresh link', chainClaim.statusCode, 200);
     check('provision: the claimed code is redeemable', store.get(`codes/${chainClaim.body.code}`).isUsed, false);
 
@@ -524,7 +598,7 @@ async function main() {
     // referral_codes/{code} and rejects isUsed === true, which is exactly why
     // claiming must leave the code unflagged.
 
-    const redeemHandler = require(path.join(PROJECT, 'api', 'redeem-code.js'));
+    const redeemHandler = require(path.join(PROJECT, 'pages', 'api', 'redeem-code.js'));
 
     store = new Map();
     seedSeller();

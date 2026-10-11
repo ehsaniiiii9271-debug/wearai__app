@@ -13,7 +13,8 @@ function escapeHtml(value) {
 
 // Kept as one self-contained document on purpose: the seller drops this URL
 // straight into their own site (as a link or an <iframe>), so it must not depend
-// on a build step, a separate stylesheet, or any framework.
+// on a build step or a separate stylesheet. The only external pieces are the
+// Firebase SDK and our own config file, which the email-link sign-in needs.
 function renderShell(body) {
     return `<!DOCTYPE html>
 <html lang="en">
@@ -34,9 +35,9 @@ function renderShell(body) {
   input{width:100%;height:50px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#0E0E12;color:#fff;
         padding:0 14px;font-size:16px;outline:none}
   input:focus{border-color:rgba(255,255,255,.42)}
-  #go{width:100%;height:50px;margin-top:14px;border:0;border-radius:999px;background:#fff;color:#000;font-weight:700;
+  #send{width:100%;height:50px;margin-top:14px;border:0;border-radius:999px;background:#fff;color:#000;font-weight:700;
       font-size:15px;cursor:pointer}
-  #go:disabled{opacity:.55;cursor:default}
+  #send:disabled{opacity:.55;cursor:default}
   .code{margin-top:18px;background:#fff;color:#000;border-radius:14px;padding:18px 14px;text-align:center;
         font-size:26px;font-weight:800;letter-spacing:.12em;word-break:break-all}
   .hint{margin-top:14px;font-size:13px;line-height:1.5;color:rgba(255,255,255,.55);text-align:center}
@@ -45,7 +46,10 @@ function renderShell(body) {
   .msg.ok{color:#3DDC84}
   #copy{width:100%;height:44px;margin-top:10px;border-radius:999px;background:transparent;color:#fff;font-weight:600;
         border:1px solid rgba(255,255,255,.22);cursor:pointer;font-size:14px}
+  .linkish{margin:14px auto 0;display:block;background:none;border:0;color:rgba(255,255,255,.5);
+           font-size:13px;text-decoration:underline;cursor:pointer}
   .steps{margin:16px 0 0;padding-left:18px;color:rgba(255,255,255,.55);font-size:13px;line-height:1.7}
+  .steps strong{color:rgba(255,255,255,.8);font-weight:600}
 </style>
 </head>
 <body>
@@ -53,6 +57,9 @@ function renderShell(body) {
     <p class="brand">WearAI</p>
     ${body}
   </div>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="/webapp/firebase-config.js"></script>
 </body>
 </html>`;
 }
@@ -61,69 +68,179 @@ function renderForm({ sellerName, publicKey }) {
     const name = escapeHtml(sellerName || 'this seller');
     return renderShell(`
     <h1>Get your referral code</h1>
-    <p class="sub">${name} is giving you one free WearAI code. Enter your email and we&rsquo;ll show it right here.</p>
-    <label for="email">Your email</label>
-    <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" />
-    <button id="go">Get my code</button>
-    <div id="out" class="msg" role="status" aria-live="polite"></div>
-    <div id="result" hidden>
+    <p class="sub">${name} is giving you one free WearAI code. Confirm your email and it will appear here.</p>
+
+    <div id="step-email">
+      <label for="email">Your email</label>
+      <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" />
+      <button id="send">Send confirmation link</button>
+    </div>
+
+    <div id="step-sent" hidden>
+      <p class="hint">We sent a confirmation link to <strong id="sent-to"></strong>.<br />
+      Open it on this device and your code will appear here.</p>
+      <button id="again" class="linkish">Use a different email</button>
+    </div>
+
+    <div id="step-code" hidden>
       <div class="code" id="codeValue"></div>
       <button id="copy">Copy code</button>
       <p class="hint">Open WearAI, then enter this code to unlock your free try-on.</p>
     </div>
+
+    <div id="out" class="msg" role="status" aria-live="polite"></div>
+
     <ol class="steps">
       <li>Enter your email above</li>
-      <li>Copy the code you receive</li>
-      <li>Open WearAI and paste it</li>
+      <li><strong>Open the link we send you</strong> &mdash; it proves the address is yours</li>
+      <li>Copy the code and paste it into WearAI</li>
     </ol>
     <script>
       (function () {
         var pk = ${JSON.stringify(publicKey)};
+        var STORE_KEY = 'wearai_link_email';
+
         var emailEl = document.getElementById('email');
-        var goEl = document.getElementById('go');
+        var sendEl = document.getElementById('send');
         var outEl = document.getElementById('out');
-        var resultEl = document.getElementById('result');
+        var stepEmail = document.getElementById('step-email');
+        var stepSent = document.getElementById('step-sent');
+        var stepCode = document.getElementById('step-code');
+        var sentToEl = document.getElementById('sent-to');
         var codeEl = document.getElementById('codeValue');
         var copyEl = document.getElementById('copy');
+        var againEl = document.getElementById('again');
+        var busy = false;
 
         function setMessage(text, kind) {
           outEl.textContent = text || '';
           outEl.className = 'msg' + (kind ? ' ' + kind : '');
         }
 
-        function claim() {
-          var email = (emailEl.value || '').trim();
-          if (!/^\\S+@\\S+\\.\\S+$/.test(email)) {
-            setMessage('Please enter a valid email address.', 'error');
-            return;
+        function show(step) {
+          stepEmail.hidden = step !== 'email';
+          stepSent.hidden = step !== 'sent';
+          stepCode.hidden = step !== 'code';
+        }
+
+        function describe(err) {
+          var code = (err && err.code) || '';
+          if (code === 'auth/operation-not-allowed') {
+            return 'Email confirmation is not switched on for this project yet. Please tell the seller.';
           }
-          goEl.disabled = true;
-          setMessage('Checking your code...');
-          fetch('/api/claim-code', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pk: pk, email: email })
-          }).then(function (r) {
-            return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+          if (code === 'auth/unauthorized-continue-uri' || code === 'auth/unauthorized-domain') {
+            return 'This site is not allowed to send confirmation links yet. Please tell the seller.';
+          }
+          if (code === 'auth/invalid-email') return 'Please enter a valid email address.';
+          if (code === 'auth/too-many-requests') return 'Too many attempts. Please wait a few minutes.';
+          if (code === 'auth/expired-action-code') return 'That link has expired. Request a new one below.';
+          if (code === 'auth/invalid-action-code') return 'That link has already been used. Request a new one below.';
+          return (err && err.message) || 'Something went wrong. Please try again.';
+        }
+
+        // The code is only issued against a Firebase ID token, so the request
+        // carries it and the server checks the address it proves.
+        function claimWith(user) {
+          setMessage('Getting your code...');
+          return user.getIdToken().then(function (token) {
+            return fetch('/api/claim-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+              body: JSON.stringify({ pk: pk, email: user.email })
+            });
+          }).then(function (response) {
+            return response.json().then(function (data) { return { ok: response.ok, data: data }; });
           }).then(function (res) {
-            goEl.disabled = false;
             if (!res.ok || !res.data || res.data.success !== true || !res.data.code) {
               setMessage((res.data && res.data.error) || 'We could not issue a code right now.', 'error');
+              show('email');
               return;
             }
             codeEl.textContent = res.data.code;
-            resultEl.hidden = false;
+            show('code');
             setMessage(res.data.alreadyClaimed
               ? 'You already claimed a code with this email. Here it is again.'
               : 'Your code is ready.', 'ok');
           }).catch(function () {
-            goEl.disabled = false;
             setMessage('Network problem. Please try again.', 'error');
+            show('email');
           });
         }
 
-        goEl.addEventListener('click', claim);
-        emailEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') claim(); });
+        var cfg = window.WEARAI_FIREBASE_CONFIG || {};
+        if (!window.firebase || !cfg.apiKey) {
+          setMessage('Email confirmation is unavailable right now. Please tell the seller.', 'error');
+          return;
+        }
+        if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
+        var auth = window.firebase.auth();
+
+        var fromQuery = '';
+        try { fromQuery = new URLSearchParams(window.location.search).get('email') || ''; } catch (e) {}
+        var storedEmail = '';
+        try { storedEmail = window.localStorage.getItem(STORE_KEY) || ''; } catch (e) {}
+        var knownEmail = fromQuery || storedEmail;
+
+        // Returning from the emailed link: finish the sign-in, then claim.
+        if (auth.isSignInWithEmailLink(window.location.href)) {
+          if (!knownEmail) {
+            setMessage('Open the confirmation link on the same device you requested it from.', 'error');
+            show('email');
+            return;
+          }
+          show('sent');
+          sendEl.disabled = true;
+          auth.signInWithEmailLink(knownEmail, window.location.href).then(function (result) {
+            try { window.history.replaceState(null, '', '/r?pk=' + encodeURIComponent(pk)); } catch (e) {}
+            return claimWith(result.user);
+          }).catch(function (err) {
+            setMessage(describe(err), 'error');
+            show('email');
+          });
+          return;
+        }
+
+        // Already confirmed in this browser for this address: no need to redo it.
+        var current = auth.currentUser;
+        if (current && current.email && current.emailVerified && knownEmail &&
+            current.email.toLowerCase() === knownEmail.toLowerCase()) {
+          show('sent');
+          claimWith(current);
+          return;
+        }
+
+        function requestLink() {
+          var email = (emailEl.value || '').trim().toLowerCase();
+          if (!/^\\S+@\\S+\\.\\S+$/.test(email)) {
+            setMessage('Please enter a valid email address.', 'error');
+            return;
+          }
+          busy = true;
+          sendEl.disabled = true;
+          setMessage('Sending...');
+          var continueUrl = window.location.origin + '/r?pk=' + encodeURIComponent(pk) +
+            '&email=' + encodeURIComponent(email);
+          auth.sendSignInLinkToEmail(email, { url: continueUrl, handleCodeInApp: true }).then(function () {
+            try { window.localStorage.setItem(STORE_KEY, email); } catch (e) {}
+            sentToEl.textContent = email;
+            show('sent');
+            setMessage('Confirmation link sent. Check your inbox.', 'ok');
+          }).catch(function (err) {
+            setMessage(describe(err), 'error');
+          }).then(function () {
+            busy = false;
+            sendEl.disabled = false;
+          });
+        }
+
+        sendEl.addEventListener('click', function () { if (!busy) requestLink(); });
+        emailEl.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !busy) requestLink(); });
+        againEl.addEventListener('click', function () {
+          try { window.localStorage.removeItem(STORE_KEY); } catch (e) {}
+          setMessage('');
+          show('email');
+          emailEl.focus();
+        });
         copyEl.addEventListener('click', function () {
           var text = codeEl.textContent || '';
           if (navigator.clipboard && navigator.clipboard.writeText) {
