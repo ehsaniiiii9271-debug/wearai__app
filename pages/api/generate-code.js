@@ -1,7 +1,9 @@
 const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
 
 const BATCH_SIZE = 30;
-const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+// No 0/O or 1/I: sellers read these codes out to customers, and those pairs are
+// indistinguishable in most fonts. Matches lib/link-pool.js.
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function makeCode() {
     let code = '';

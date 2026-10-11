@@ -339,6 +339,8 @@ async function main() {
     check('r.js: the claim carries the id token', includes(res.body, 'Authorization'), true);
     check('r.js: waits for the SDK before using it',
         includes(res.body, 'SDK_WAIT_MS') && includes(res.body, 'setTimeout(boot, 250)'), true);
+    check('r.js: a spent code is explained without the login form',
+        includes(res.body, 'alreadyUsed') && includes(res.body, 'id="code-hint"'), true);
 
     const script = String(res.body).match(/<script>([\s\S]*?)<\/script>/);
     check('r.js: exactly one inline script', Array.isArray(script), true);
@@ -456,6 +458,32 @@ async function main() {
     check('security: confirmed address -> 200', res.statusCode, 200);
     check('security: confirmed address gets a code', /^[A-Z0-9]{8}$/.test(res.body.code), true);
     check('security: confirmed address paid one credit', creditsLeft(), START_CREDITS - 10);
+
+    // ---------------------------------------------------------------------
+    // Two things a buyer actually hit: a code whose 0 looked like an O, and a
+    // code that had already been redeemed being handed back as if it were fresh.
+    // ---------------------------------------------------------------------
+    check('codes: the alphabet drops the characters that look alike',
+        /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(res.body.code), true);
+
+    store = new Map();
+    seedSeller();
+    const spent = await claim('spent@example.com');
+    check('used code: a first claim returns a code', spent.statusCode, 200);
+    applyWrite(`codes/${spent.body.code}`, { isUsed: true, usedByUid: 'someone' }, { merge: true });
+    res = makeRes();
+    await claimHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer buyer:spent@example.com' },
+        body: { pk: PK, email: 'spent@example.com' }
+    }, res);
+    check('used code: a repeat claim is refused with 409', res.statusCode, 409);
+    check('used code: and it says why', res.body.alreadyUsed, true);
+    check('used code: no dead code is handed back', res.body.code, undefined);
+    check('used code: and nothing further is spent', creditsLeft(), START_CREDITS - 10);
+
+    store = new Map();
+    seedSeller();
 
     // ===================== email-provider confirmation path =====================
     //

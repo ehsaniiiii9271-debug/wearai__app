@@ -62,6 +62,7 @@ function renderShell(body) {
   .hint{margin-top:14px;font-size:13px;line-height:1.5;color:#B8B3A7;text-align:center}
   .msg{margin-top:14px;font-size:13px;line-height:1.5;text-align:center;min-height:18px}
   .msg.error{color:#EF5350}
+  .msg.warn{color:#D4AF37}
   .msg.ok{color:#22C55E}
   #copy{width:100%;height:46px;margin-top:10px;border-radius:999px;background:transparent;color:#D4AF37;
         font-weight:700;border:1px solid rgba(212,175,55,.45);cursor:pointer;font-size:14px}
@@ -124,7 +125,7 @@ function renderForm({ sellerName, publicKey }) {
       <p class="hint">Signed in as <strong id="who"></strong></p>
       <div class="code" id="codeValue"></div>
       <button id="copy">Copy code</button>
-      <p class="hint">Open WearAI, then enter this code to unlock your free try-on.</p>
+      <p class="hint" id="code-hint">Open WearAI, then enter this code to unlock your free try-on.</p>
       <button id="signout" type="button">Not you? Sign out</button>
     </div>
 
@@ -155,6 +156,7 @@ function renderForm({ sellerName, publicKey }) {
         var stepCode = document.getElementById('step-code');
         var codeEl = document.getElementById('codeValue');
         var whoEl = document.getElementById('who');
+        var hintEl = document.getElementById('code-hint');
         var copyEl = document.getElementById('copy');
         var signoutEl = document.getElementById('signout');
         var nameField = document.getElementById('name-field');
@@ -203,12 +205,26 @@ function renderForm({ sellerName, publicKey }) {
           }).then(function (response) {
             return response.json().then(function (data) { return { ok: response.ok, data: data }; });
           }).then(function (res) {
+            if (res.data && res.data.alreadyUsed) {
+              // They did get a code; they have simply spent it. Keep the
+              // signed-in context instead of throwing the login form back at them.
+              whoEl.textContent = user.email;
+              codeEl.hidden = true;
+              copyEl.hidden = true;
+              hintEl.textContent = 'Ask the seller if you need another one.';
+              show('code');
+              setMessage(res.data.error || 'You have already used your code.', 'warn');
+              return;
+            }
             if (!res.ok || !res.data || res.data.success !== true || !res.data.code) {
               setMessage((res.data && res.data.error) || 'We could not issue a code right now.', 'error');
               show('auth');
               return;
             }
             whoEl.textContent = user.email;
+            codeEl.hidden = false;
+            copyEl.hidden = false;
+            hintEl.textContent = 'Open WearAI, then enter this code to unlock your free try-on.';
             codeEl.textContent = res.data.code;
             show('code');
             setMessage(res.data.alreadyClaimed
