@@ -22,7 +22,11 @@ import com.aistudio.fitmirror.qwertx.ui.navigation.FitMirrorNavGraph
 import com.aistudio.fitmirror.qwertx.ui.screens.MissingConfigScreen
 import com.aistudio.fitmirror.qwertx.ui.screens.TryOnViewModel
 import com.aistudio.fitmirror.qwertx.ui.theme.MyApplicationTheme
-import com.google.firebase.FirebaseApp
+import com.google.firebase.Firebase
+import com.google.firebase.appcheck.FirebaseAppCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
+import com.google.firebase.initialize
 
 class MainActivity : AppCompatActivity() {
     private val tryOnViewModel: TryOnViewModel by viewModels()
@@ -85,7 +89,17 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
 
         val isFirebaseConfigured = try {
-            FirebaseApp.getInstance()
+            Firebase.initialize(this)
+            val firebaseAppCheck = FirebaseAppCheck.getInstance()
+            if (BuildConfig.DEBUG) {
+                firebaseAppCheck.installAppCheckProviderFactory(
+                    DebugAppCheckProviderFactory.getInstance()
+                )
+            } else {
+                firebaseAppCheck.installAppCheckProviderFactory(
+                    PlayIntegrityAppCheckProviderFactory.getInstance()
+                )
+            }
             true
         } catch (e: Exception) {
             false
