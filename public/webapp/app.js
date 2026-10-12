@@ -1835,6 +1835,200 @@
   };
 
   /* ------------------------------------------------------------------ Seller dashboard */
+  /* ======================================================================== */
+  /* 10b. Model size tag                                                      */
+  /* ======================================================================== */
+
+  // Mirrors lib/garment-tag.js. The payload stores indices into these lists, so
+  // the order is part of the format: append, never reorder.
+  const TAG_CATEGORIES = [
+    ['outerwear', 'Coat / jacket'], ['top', 'Top / shirt'], ['bottom', 'Trousers / skirt'],
+    ['dress', 'Dress'], ['suit', 'Suit'], ['shoes', 'Shoes'], ['accessory', 'Accessory']
+  ];
+  const TAG_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'one-size'];
+
+  // The measurements the tag carries. Height first, because it frames the rest.
+  const TAG_FIELDS = [
+    ['height', 'Model height'], ['chest', 'Chest'], ['waist', 'Waist'], ['hip', 'Hip'],
+    ['shoulder', 'Shoulder width'], ['sleeve', 'Sleeve length'], ['inseam', 'Inside leg'],
+    ['thigh', 'Thigh'], ['neck', 'Neck']
+  ];
+
+  function tagFieldHtml() {
+    return TAG_FIELDS.map((f) =>
+      '<div class="row between" style="align-items:center;margin-bottom:10px">' +
+      '<span class="body-2" style="flex:1">' + esc(f[1]) + '</span>' +
+      '<input class="input plain" id="gt-' + f[0] + '" inputmode="decimal" placeholder="cm"' +
+      ' style="width:104px;text-align:center">' +
+      '</div>').join('');
+  }
+
+  function readTagFields() {
+    const out = {};
+    TAG_FIELDS.forEach((f) => {
+      const el = $('#gt-' + f[0]);
+      const raw = ((el && el.value) || '').trim();
+      if (!raw) return; // blank means "not measured", not zero
+      const n = parseFloat(raw);
+      if (Number.isFinite(n) && n > 0) out[f[0]] = n;
+    });
+    return out;
+  }
+
+  /**
+   * The seller's half of the garment tag: upload the photo they are about to
+   * post, type the model's measurements, and get the photo back with the code
+   * printed in the corner. The buyer's app reads that code off a screenshot, so
+   * the try-on finally knows what size the garment is instead of guessing.
+   */
+  Views.garment_tag = function () {
+    if (!S.user) { navigate('login'); return; }
+
+    setScreen(
+      '<div class="screen">' + topbar({ left: backBtn('seller_dashboard'), small: true, title: 'Model Size Tag' }) +
+      '<div class="screen-body wide">' +
+      '<p class="body-2">Upload the photo you are about to post, then enter the measurements of the model wearing the garment. We print them into the corner of the picture as a code that only WearAI can read &mdash; so when a buyer screenshots your post, the try-on knows what size it really is.</p>' +
+
+      '<div class="card" style="margin-top:14px">' +
+      '<p class="body-2 bold" style="margin:0 0 10px">1. Photo</p>' +
+      '<div id="gt-preview" class="center"></div>' +
+      '<button class="btn full sm outline" id="gt-pick" style="margin-top:10px;text-transform:none;letter-spacing:0"></button>' +
+      '</div>' +
+
+      '<div class="card" style="margin-top:12px">' +
+      '<p class="body-2 bold" style="margin:0 0 10px">2. The garment</p>' +
+      '<div class="row gap-sm">' +
+      '<select class="select grow" id="gt-category">' +
+      TAG_CATEGORIES.map((c) => '<option value="' + c[0] + '"' + (S.gtCategory === c[0] ? ' selected' : '') + '>' + esc(c[1]) + '</option>').join('') +
+      '</select>' +
+      '<select class="select" id="gt-size" style="max-width:132px">' +
+      TAG_SIZES.map((s) => '<option' + (S.gtSize === s ? ' selected' : '') + '>' + s + '</option>').join('') +
+      '</select>' +
+      '</div></div>' +
+
+      '<div class="card" style="margin-top:12px">' +
+      '<p class="body-2 bold" style="margin:0 0 4px">3. The model</p>' +
+      '<p class="body-3 muted" style="margin:0 0 12px">Fill in what you know. Anything you leave blank is simply not recorded.</p>' +
+      tagFieldHtml() +
+      '</div>' +
+
+      '<button class="btn full" id="gt-create" style="margin-top:16px">ADD TAG TO PHOTO</button>' +
+      '<p class="body-3 center" id="gt-status" style="margin:10px 0 0;min-height:18px"></p>' +
+      '<div id="gt-result"></div>' +
+      '<div style="height:40px"></div>' +
+      '</div></div>'
+    );
+
+    // Anything the seller typed before navigating away comes back.
+    if (S.gtValues) {
+      Object.keys(S.gtValues).forEach((k) => {
+        const el = $('#gt-' + k);
+        if (el) el.value = S.gtValues[k];
+      });
+    }
+
+    const paintPhoto = () => {
+      $('#gt-preview').innerHTML = S.gtPhoto
+        ? '<img src="' + S.gtPhoto + '" alt="Selected photo" style="max-width:100%;border-radius:12px">'
+        : '<p class="body-3 muted" style="margin:0">No photo yet. You can still create the code on its own and place it yourself.</p>';
+      $('#gt-pick').innerHTML = S.gtPhoto ? '&#128247; CHANGE PHOTO' : '&#128247; CHOOSE PHOTO';
+    };
+    paintPhoto();
+    if (S.gtTagged) paintTagResult();
+
+    $('#gt-pick').onclick = async () => {
+      const file = await pickFile('image/*');
+      if (!file) return;
+      S.gtPhoto = await readFileAsDataURL(file);
+      S.gtTagged = null;
+      $('#gt-result').innerHTML = '';
+      paintPhoto();
+    };
+
+    $('#gt-create').onclick = async () => {
+      const status = $('#gt-status');
+      const measurements = readTagFields();
+      S.gtValues = measurements;
+      S.gtCategory = $('#gt-category').value;
+      S.gtSize = $('#gt-size').value;
+
+      if (!Object.keys(measurements).length) {
+        status.className = 'body-3 center error';
+        status.textContent = 'Enter at least one measurement, otherwise the tag carries nothing useful.';
+        return;
+      }
+
+      const btn = $('#gt-create');
+      btn.disabled = true;
+      status.className = 'body-3 center muted';
+      status.textContent = 'Creating the tag...';
+      try {
+        const token = await idToken();
+        if (!token) throw new Error('Your session expired. Sign in again.');
+        const image = S.gtPhoto ? await toJpegBase64(S.gtPhoto, 1080) : null;
+        const res = await fetch('/api/garment-tag', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({
+            image: image ? 'data:image/jpeg;base64,' + image : undefined,
+            tag: Object.assign({ category: S.gtCategory, size: S.gtSize }, measurements)
+          })
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || 'Could not create the tag.');
+        }
+        const description = decodeURIComponent(res.headers.get('X-WearAI-Tag') || '');
+        S.gtTagged = await readFileAsDataURL(await res.blob());
+        S.gtDescription = description;
+        paintTagResult();
+        status.className = 'body-3 center success';
+        status.textContent = 'Tag added.';
+      } catch (e) {
+        status.className = 'body-3 center error';
+        status.textContent = e.message || 'Something went wrong.';
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  };
+
+  function paintTagResult() {
+    const box = $('#gt-result');
+    if (!box || !S.gtTagged) return;
+    box.innerHTML = '<p class="body-2 bold" style="margin:18px 0 8px">Your tagged photo</p>' +
+      '<div class="center"><img src="' + S.gtTagged + '" alt="Photo carrying the size tag" style="max-width:100%;border-radius:12px"></div>' +
+      (S.gtDescription ? '<p class="body-3 muted center" style="margin:8px 0 0">Carries: ' + esc(S.gtDescription) + '</p>' : '') +
+      '<button class="btn full sm" id="gt-download" style="margin-top:12px">DOWNLOAD PHOTO</button>' +
+      '<button class="btn full sm outline" id="gt-share" style="margin-top:8px;text-transform:none;letter-spacing:0">SHARE</button>' +
+      '<button class="btn full sm outline" id="gt-badge" style="margin-top:8px;text-transform:none;letter-spacing:0">JUST THE CODE (to place it yourself)</button>';
+    $('#gt-download').onclick = () => downloadDataUrl(S.gtTagged, 'wearai-tagged.png');
+    $('#gt-share').onclick = () => shareDataUrl(S.gtTagged, 'wearai-tagged.png');
+    $('#gt-badge').onclick = downloadTagBadge;
+  }
+
+  // Sellers who compose in Canva or Photoshop want the badge on its own.
+  async function downloadTagBadge() {
+    try {
+      const token = await idToken();
+      if (!token) throw new Error('Your session expired. Sign in again.');
+      const res = await fetch('/api/garment-tag?badge=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({
+          tag: Object.assign({ category: S.gtCategory, size: S.gtSize }, S.gtValues || {})
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Could not create the code.');
+      }
+      downloadDataUrl(await readFileAsDataURL(await res.blob()), 'wearai-tag.png');
+    } catch (e) {
+      toast(e.message || 'Could not create the code.', 'err');
+    }
+  }
+
   Views.seller_dashboard = async function () {
     if (!S.user) { navigate('login'); return; }
     loadingScreen('Loading dashboard...');
@@ -1891,6 +2085,8 @@
     if (gen) gen.onclick = generateReferralCodes;
     const scan = $('#sd-scan');
     if (scan) scan.onclick = () => navigate('scanner', { campaign: false });
+    const tagBtn = $('#sd-tag');
+    if (tagBtn) tagBtn.onclick = () => navigate('garment_tag');
     $$('[data-copy-code]', appEl).forEach((b) => {
       b.onclick = async () => { if (await copyText(b.dataset.copyCode)) toast('Code Copied!', 'ok'); };
     });
@@ -1968,6 +2164,7 @@
             : (S.isSellerTestMode ? 'Free test mode: referral codes are disabled. Buy a pack to generate codes.' : 'To receive referral codes, you must buy a pack.')) + '</p>'
         : '') +
       '<button class="btn outline full sm" id="sd-scan" style="margin-top:12px;text-transform:none;letter-spacing:0">&#128247; SCAN SIZE</button>' +
+      '<button class="btn outline full sm" id="sd-tag" style="margin-top:10px;text-transform:none;letter-spacing:0">&#127991; ADD MODEL SIZE TO PHOTO</button>' +
       (S.referralMessage
         ? '<p class="body-3 bold" style="margin-top:10px;color:' + (/generated|success/i.test(S.referralMessage) ? 'var(--success)' : 'var(--error)') + '">' + esc(S.referralMessage) + '</p>'
         : '') +

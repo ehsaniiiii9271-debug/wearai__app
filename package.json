@@ -18,7 +18,8 @@
     "next": "latest",
     "qrcode": "^1.5.4",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@types/node": "latest",

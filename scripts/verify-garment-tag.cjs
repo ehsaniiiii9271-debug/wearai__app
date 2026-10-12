@@ -166,6 +166,14 @@ async function main() {
     try { tags.seal(Object.assign({}, sample, { chest: 300 }), KEY); } catch (e) { rangeRejected = true; }
     checkThat('a 300 cm chest is refused instead of wrapping around', rangeRejected);
 
+    // A seller who only knows some of the numbers must still get a tag: a brand
+    // may know the chest and the size but not the model's neck.
+    const partial = tags.open(tags.seal(
+        { brandId: 1, category: 'top', size: 'M', height: 170, chest: 92 }, KEY), KEY);
+    check('a partly filled tag still opens', partial.chest, 92);
+    check('a measurement left blank stores as 0', partial.waist, 0);
+    checkThat('and describe() does not claim a measurement nobody gave', !/waist|neck/.test(tags.describe(partial)));
+
     console.log('');
     console.log('== reading a tag off a photo, the way a buyer would ==');
 
