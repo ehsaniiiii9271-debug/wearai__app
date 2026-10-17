@@ -1,49 +1,103 @@
-const { supabaseRequest, verifyFirebaseRequest, queryString } = require('../../lib/supabase');
-const { matchesGarmentFit, measuredDimensions } = require('../../lib/fit-match');
+const admin = require('firebase-admin');
+const { verifyFirebaseRequest } = require('../../lib/supabase');
+const { measuredDimensions } = require('../../lib/fit-match');
+const { listCustomers } = require('../../lib/customers');
+
+/**
+ * Step 1 of a campaign: register the garment and report the audience size.
+ *
+ * This used to read Postgres (`sellers`, `buyers`, `garments`) through
+ * `lib/supabase.js`. That database is not configured in production at all, and
+ * even when it was, seller provisioning wrote Firestore -- so the seller row it
+ * looked up by `firebase_uid` could never exist and every call failed with
+ * "Seller is not provisioned". Everything here now lives in Firestore, next to
+ * the credits and codes the rest of the app already uses.
+ *
+ * The audience is every customer the seller has, not only those whose body
+ * measurements happen to fall within 3 cm of this garment. Sellers asked to
+ * reach their whole list; the measurement is carried into the email as
+ * information instead of being used as a filter that silently dropped most of
+ * them.
+ *
+ * Response contract is unchanged, so the installed Android build keeps working:
+ *   { success, garmentId, matchCount }
+ */
+function ensureApp() {
+    if (admin.apps.length) return;
+    admin.initializeApp({
+        credential: admin.credential.cert({
+            projectId: process.env.FIREBASE_PROJECT_ID,
+            clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+            privateKey: (process.env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n')
+        })
+    });
+}
+
+const STORAGE_HOSTS = ['firebasestorage.googleapis.com', 'storage.googleapis.com'];
 
 module.exports = async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
     try {
         const user = await verifyFirebaseRequest(req);
+        ensureApp();
+        const db = admin.firestore();
+
+        const sellerSnap = await db.collection('sellers').doc(user.uid).get();
+        if (!sellerSnap.exists) {
+            return res.status(404).json({ error: 'Seller is not provisioned' });
+        }
+
         const garmentSize = req.body?.garment_size || {};
         const dimensions = measuredDimensions(garmentSize);
-        if (dimensions.length === 0) return res.status(400).json({ error: 'At least one garment measurement is required' });
-        for (const [key, value] of dimensions) {
-            if (value < 20 || value > 300) return res.status(400).json({ error: `Invalid garment ${key} measurement` });
+        if (dimensions.length === 0) {
+            return res.status(400).json({ error: 'At least one garment measurement is required' });
         }
-
-        const sellers = await supabaseRequest(`sellers?select=id&firebase_uid=eq.${encodeURIComponent(user.uid)}`);
-        const seller = sellers?.[0];
-        if (!seller) return res.status(404).json({ error: 'Seller is not provisioned' });
-
-        let photoUrl = null;
-        if (req.body?.photo_url) {
-            photoUrl = new URL(String(req.body.photo_url));
-            if (photoUrl.protocol !== 'https:' || !['firebasestorage.googleapis.com', 'storage.googleapis.com'].includes(photoUrl.hostname)) {
-                return res.status(400).json({ error: 'Garment photo must be stored in Firebase Storage' });
+        for (const [key, value] of dimensions) {
+            if (value < 20 || value > 300) {
+                return res.status(400).json({ error: `Invalid garment ${key} measurement` });
             }
         }
-        if (!photoUrl) return res.status(400).json({ error: 'Garment photo upload is required' });
 
-        const garments = await supabaseRequest('garments', {
-            method: 'POST',
-            prefer: 'return=representation',
-            body: [{
-                seller_id: seller.id,
-                photo_url: photoUrl.toString(),
-                detected_size: garmentSize
-            }]
+        if (!req.body?.photo_url) return res.status(400).json({ error: 'Garment photo upload is required' });
+        let photoUrl;
+        try {
+            photoUrl = new URL(String(req.body.photo_url));
+        } catch {
+            return res.status(400).json({ error: 'Garment photo URL is invalid' });
+        }
+        if (photoUrl.protocol !== 'https:' || !STORAGE_HOSTS.includes(photoUrl.hostname)) {
+            return res.status(400).json({ error: 'Garment photo must be stored in Firebase Storage' });
+        }
+
+        const cleanSize = {};
+        for (const [key, value] of dimensions) cleanSize[key] = value;
+
+        const garmentRef = db
+            .collection('sellers').doc(user.uid)
+            .collection('garments').doc();
+
+        await garmentRef.set({
+            garmentId: garmentRef.id,
+            sellerUid: user.uid,
+            photoUrl: photoUrl.toString(),
+            detectedSize: cleanSize,
+            createdAt: Date.now()
         });
-        const buyers = await supabaseRequest(`buyers?${queryString({
-            select: 'id,body_measurements',
-            seller_id: `eq.${seller.id}`,
-            consent_email: 'eq.true'
-        })}`);
-        const matchCount = (buyers || []).filter(buyer => matchesGarmentFit(buyer, garmentSize)).length;
-        return res.status(200).json({ success: true, garmentId: garments?.[0]?.id, matchCount });
+
+        const customers = await listCustomers(user.uid);
+
+        return res.status(200).json({
+            success: true,
+            garmentId: garmentRef.id,
+            matchCount: customers.length,
+            customerCount: customers.length
+        });
     } catch (error) {
         console.error('Customer matching failed:', error.message);
         const status = error.message.includes('token') || error.message.includes('Firebase') ? 401 : 500;
-        return res.status(status).json({ error: status === 401 ? 'Authentication failed' : 'Could not match customers' });
+        return res.status(status).json({
+            error: status === 401 ? 'Authentication failed' : 'Could not match customers'
+        });
     }
 };

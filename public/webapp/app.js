@@ -2192,9 +2192,10 @@
   function customersHtml() {
     return '<div class="stack" style="margin-top:20px">' +
       '<p class="title-lg" style="margin:0">Smart Size-Match Campaigns</p>' +
-      '<p class="body-2" style="margin:0">Upload a garment photo with an AA battery or 30 cm ruler visible to find customers in its size.</p>' +
+      '<p class="body-2" style="margin:0">Upload a garment photo with an AA battery or 30 cm ruler visible. Your customers will see it with the garment measurements.</p>' +
       '<div class="card dark-panel">' +
-      '<p class="body-3" style="margin:0">Only customers who opted in to seller emails are included.</p>' +
+      '<p class="body-2 bold" id="sd-customer-count" style="margin:0 0 4px">Loading your customers...</p>' +
+      '<p class="body-3" style="margin:0">Everyone who signs in through your referral link is added here automatically.</p>' +
       '<div id="sd-cam-photo" style="margin-top:10px"></div>' +
       '<p class="body-2 bold" style="margin:12px 0 6px">Measurement reference</p>' +
       '<label class="row body-2"><input type="radio" name="sd-ref" value="battery_aa" checked> AA battery (50.5 mm)</label>' +
@@ -2205,9 +2206,26 @@
       '</div></div>';
   }
 
+  async function loadCustomerCount() {
+    const el = $('#sd-customer-count');
+    if (!el) return 0;
+    try {
+      const token = await idToken();
+      if (!token) { el.textContent = 'Sign in as a seller to see your customers.'; return 0; }
+      const data = await getJSON('/api/customers', { Authorization: 'Bearer ' + token });
+      const count = (data && data.count) || 0;
+      el.textContent = count === 1 ? '1 customer' : count + ' customers';
+      return count;
+    } catch (e) {
+      el.textContent = 'Could not load your customers.';
+      return 0;
+    }
+  }
+
   function bindCustomersTab() {
     const slot = $('#sd-cam-photo');
     if (!slot) return;
+    loadCustomerCount();
 
     const pickBtn = document.createElement('button');
     pickBtn.className = 'btn outline full sm';
@@ -2251,19 +2269,19 @@
         const photoUrl = await uploadSellerPhoto(campaignPhoto);
         if (!photoUrl) throw new Error('Could not upload the garment photo.');
 
-        status.textContent = 'Finding matching customers...';
+        status.textContent = 'Preparing your audience...';
         const match = await postJSON('/api/match-customers',
           { garment_size: { chest: m.chest, waist: m.waist }, photo_url: photoUrl },
           { Authorization: 'Bearer ' + token });
         if (!match || !match.success || !match.garmentId) throw new Error((match && match.error) || 'Could not find matching customers.');
-        if (!match.matchCount) { status.textContent = 'No opted-in customers match this garment size.'; btn.disabled = false; return; }
+        if (!match.matchCount) { status.textContent = 'You have no customers yet. Share your referral link first — everyone who signs in through it is added here.'; btn.disabled = false; return; }
 
         status.textContent = 'Sending email campaign...';
         const sent = await postJSON('/api/send-campaign',
           { garment_id: match.garmentId, promo_text: promo },
           { Authorization: 'Bearer ' + token });
         if (!sent || !sent.success) throw new Error((sent && sent.error) || 'Could not send email campaign.');
-        status.textContent = 'Campaign sent to ' + (sent.sentCount || match.matchCount) + ' matching customers.';
+        status.textContent = 'Campaign sent to ' + (sent.sentCount || match.matchCount) + ' customers.';
         btn.textContent = 'Campaign Sent';
       } catch (e) {
         status.textContent = e.message || 'Could not send email campaign.';

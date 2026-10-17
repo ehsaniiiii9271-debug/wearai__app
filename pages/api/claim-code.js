@@ -1,5 +1,6 @@
 const linkPool = require('../../lib/link-pool');
 const verifyEmail = require('../../lib/verify-email');
+const { recordCustomer } = require('../../lib/customers');
 const { verifyFirebaseRequest } = require('../../lib/supabase');
 
 const PK_PATTERN = /^pk_live_[A-Za-z0-9_-]{1,}$/;
@@ -75,6 +76,21 @@ async function issueCode({ publicKey, email, res }) {
                 target: linkPool.BATCH_SIZE
             });
         }
+    }
+
+    // Subscribing the buyer to this seller is what makes the campaign screen
+    // possible. It runs after the code is secured and is never allowed to fail
+    // the request: a Firestore hiccup here must not cost the buyer their code.
+    try {
+        await recordCustomer({
+            sellerUid: seller.uid,
+            publicKey,
+            email,
+            code: claim.code,
+            isNewClaim: !claim.alreadyClaimed
+        });
+    } catch (error) {
+        console.error('Recording the customer failed:', error.message);
     }
 
     return res.status(200).json({
