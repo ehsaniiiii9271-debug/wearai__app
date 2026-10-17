@@ -132,6 +132,8 @@
     <string name="used_codes">Used Codes (%1$d)</string>
     <string name="no_available_codes">No unused codes left. Generate a new batch.</string>
     <string name="no_used_codes">None of your codes have been used yet.</string>
+    <string name="show_used_codes">Show</string>
+    <string name="hide_used_codes">Hide</string>
     <string name="status_used">Status: USED</string>
     <string name="status_active">Status: ACTIVE</string>
     <string name="created">Created: %1$s</string>

@@ -2090,6 +2090,9 @@
     $$('[data-copy-code]', appEl).forEach((b) => {
       b.onclick = async () => { if (await copyText(b.dataset.copyCode)) toast('Code Copied!', 'ok'); };
     });
+    $$('[data-toggle-used]', appEl).forEach((b) => {
+      b.onclick = () => { codesShowUsed = !codesShowUsed; paintSeller(); };
+    });
     bindCustomersTab();
   }
 
@@ -2193,14 +2196,23 @@
         '<p class="body-3 muted">No codes generated yet.</p>';
     }
 
-    return '<p class="bold" style="margin:16px 0 8px">Available Codes (' + active.length + ')</p>' +
+    // Used codes come first, collapsed. A seller can hold hundreds of unused
+    // codes, so a used section placed after them sat at the end of a 300-row
+    // scroll -- present, but unreachable. Mirrors the Android dashboard.
+    return '<div class="row" style="align-items:center;justify-content:space-between;margin:0 0 8px">' +
+      '<p class="bold" style="margin:0">Used Codes (' + used.length + ')</p>' +
+      (used.length
+        ? '<button class="tiny bold" data-toggle-used="1" style="background:none;border:0;color:var(--secondary);cursor:pointer;padding:4px 0">' +
+          (codesShowUsed ? 'Hide' : 'Show') + '</button>'
+        : '') +
+      '</div>' +
+      (used.length === 0
+        ? '<p class="body-3 muted">None of your codes have been used yet.</p>'
+        : (codesShowUsed ? '<div class="stack sm">' + used.map(row).join('') + '</div>' : '')) +
+      '<p class="bold" style="margin:20px 0 8px">Available Codes (' + active.length + ')</p>' +
       (active.length
         ? '<div class="stack sm">' + active.map(row).join('') + '</div>'
-        : '<p class="body-3 muted">No unused codes left. Generate a new batch.</p>') +
-      '<p class="bold" style="margin:20px 0 8px">Used Codes (' + used.length + ')</p>' +
-      (used.length
-        ? '<div class="stack sm">' + used.map(row).join('') + '</div>'
-        : '<p class="body-3 muted">None of your codes have been used yet.</p>');
+        : '<p class="body-3 muted">No unused codes left. Generate a new batch.</p>');
   }
 
   function formatDate(ms) {
@@ -2227,6 +2239,7 @@
 
   // SellerDashboardScreen.MyCustomersCampaignTab — smart size-match campaigns.
   let campaignPhoto = null;
+  let codesShowUsed = false;
 
   function customersHtml() {
     return '<div class="stack" style="margin-top:20px">' +

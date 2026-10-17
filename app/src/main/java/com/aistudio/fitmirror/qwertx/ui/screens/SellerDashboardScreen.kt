@@ -300,12 +300,47 @@ fun SellerDashboardScreen(
             // entry to find them.
             val availableCodes = referralCodes.filter { !it.isUsed }
             val usedCodes = referralCodes.filter { it.isUsed }
+            var showUsedCodes by remember { mutableStateOf(false) }
 
+            // weight(1f), not fillMaxSize(): inside a Column the latter asks for
+            // the whole screen height *after* the header, so the list ran off the
+            // bottom edge and only its first card was ever visible.
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Used codes come first, collapsed. A seller can hold hundreds of
+                // unused codes, so a used section placed after them sat at the end
+                // of a 300-row scroll -- present, but unreachable. One collapsed
+                // row at the top keeps both sections on the first screen.
                 item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(stringResource(R.string.used_codes, usedCodes.size), fontWeight = FontWeight.Bold)
+                        if (usedCodes.isNotEmpty()) {
+                            TextButton(onClick = { showUsedCodes = !showUsedCodes }) {
+                                Text(stringResource(if (showUsedCodes) R.string.hide_used_codes else R.string.show_used_codes))
+                            }
+                        }
+                    }
+                }
+                if (usedCodes.isEmpty()) {
+                    item {
+                        Text(
+                            stringResource(R.string.no_used_codes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (showUsedCodes) {
+                    items(usedCodes) { code -> SellerCodeCard(code) }
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(12.dp))
                     Text(stringResource(R.string.available_codes, availableCodes.size), fontWeight = FontWeight.Bold)
                 }
                 if (availableCodes.isEmpty()) {
@@ -318,21 +353,6 @@ fun SellerDashboardScreen(
                     }
                 }
                 items(availableCodes) { code -> SellerCodeCard(code) }
-
-                item {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(stringResource(R.string.used_codes, usedCodes.size), fontWeight = FontWeight.Bold)
-                }
-                if (usedCodes.isEmpty()) {
-                    item {
-                        Text(
-                            stringResource(R.string.no_used_codes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                items(usedCodes) { code -> SellerCodeCard(code) }
             }
         } else {
             MyCustomersCampaignTab()
