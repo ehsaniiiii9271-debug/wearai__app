@@ -2168,16 +2168,38 @@
       (S.referralMessage
         ? '<p class="body-3 bold" style="margin-top:10px;color:' + (/generated|success/i.test(S.referralMessage) ? 'var(--success)' : 'var(--error)') + '">' + esc(S.referralMessage) + '</p>'
         : '') +
-      '<p class="bold" style="margin:16px 0 8px">Generated Codes (' + S.codes.length + ')</p>' +
-      (S.codes.length
-        ? '<div class="stack sm">' + S.codes.map((c) =>
-          '<div class="code-row"><div><div class="code">' + esc(c.code) + '</div>' +
-          '<div class="tiny ' + (c.isUsed ? 'error' : 'success') + '">Status: ' + (c.isUsed ? 'USED' : 'ACTIVE') + '</div>' +
-          '<div class="tiny muted">Created: ' + esc(formatDate(c.createdAt)) + '</div></div>' +
-          (c.isUsed ? '' : '<button class="copy" data-copy-code="' + esc(c.code) + '" aria-label="Copy code">&#128203;</button>') +
-          '</div>').join('') + '</div>'
-        : '<p class="body-3 muted">No codes generated yet.</p>') +
+      codesSections() +
       '</div>';
+  }
+
+  // Codes are split by whether they have been redeemed. A seller handing codes
+  // out needs the unused ones first and without scrolling past hundreds of dead
+  // entries; the used list is history, so it comes second and has no copy button.
+  function codesSections() {
+    const all = S.codes || [];
+    const active = all.filter((c) => c.isUsed !== true);
+    const used = all.filter((c) => c.isUsed === true);
+
+    const row = (c) =>
+      '<div class="code-row"><div><div class="code">' + esc(c.code) + '</div>' +
+      '<div class="tiny ' + (c.isUsed ? 'error' : 'success') + '">Status: ' + (c.isUsed ? 'USED' : 'ACTIVE') + '</div>' +
+      '<div class="tiny muted">Created: ' + esc(formatDate(c.createdAt)) + '</div></div>' +
+      (c.isUsed ? '' : '<button class="copy" data-copy-code="' + esc(c.code) + '" aria-label="Copy code">&#128203;</button>') +
+      '</div>';
+
+    if (!all.length) {
+      return '<p class="bold" style="margin:16px 0 8px">Generated Codes (0)</p>' +
+        '<p class="body-3 muted">No codes generated yet.</p>';
+    }
+
+    return '<p class="bold" style="margin:16px 0 8px">Available Codes (' + active.length + ')</p>' +
+      (active.length
+        ? '<div class="stack sm">' + active.map(row).join('') + '</div>'
+        : '<p class="body-3 muted">No unused codes left. Generate a new batch.</p>') +
+      '<p class="bold" style="margin:20px 0 8px">Used Codes (' + used.length + ')</p>' +
+      (used.length
+        ? '<div class="stack sm">' + used.map(row).join('') + '</div>'
+        : '<p class="body-3 muted">None of your codes have been used yet.</p>');
   }
 
   function formatDate(ms) {
