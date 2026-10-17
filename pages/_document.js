@@ -11,6 +11,20 @@ import Script from 'next/script';
  * same way locally and on Vercel.
  */
 
+// Every deploy must produce a new URL for the app bundle.
+//
+// /webapp/app.js is served with `Cache-Control: public, max-age=300`, and a
+// browser that has the site added to the home screen (or any mobile browser
+// that ignores a normal reload) keeps the old copy long past that. The seller
+// dashboard then shows a screen that no longer exists in the repo -- which is
+// exactly what happened when the codes list was split: the server was serving
+// the new file while the phone still ran the old one.
+//
+// Stamping the build id onto the query string makes each deploy a cache miss.
+// VERCEL_GIT_COMMIT_SHA is set during the build; the fallback keeps local dev
+// working.
+const BUILD_ID = String(process.env.VERCEL_GIT_COMMIT_SHA || 'dev').slice(0, 10);
+
 // Order matters: the compat SDKs build on each other, then the project config,
 // then the app bundle. beforeInteractive keeps them blocking and ordered.
 const BOOT_SCRIPTS = [
@@ -19,7 +33,7 @@ const BOOT_SCRIPTS = [
   'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js',
   'https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js',
   '/webapp/firebase-config.js',
-  '/webapp/app.js'
+  `/webapp/app.js?v=${BUILD_ID}`
 ];
 
 // Applied before first paint so the saved theme does not flash. The Android app
@@ -51,7 +65,7 @@ export default class WearAiDocument extends Document {
               <link rel="manifest" href="/manifest.webmanifest" />
               <link rel="apple-touch-icon" href="/webapp/apple-touch-icon.png" />
               <link rel="icon" href="/webapp/icon-192.png" />
-              <link rel="stylesheet" href="/webapp/app.css" />
+              <link rel="stylesheet" href={`/webapp/app.css?v=${BUILD_ID}`} />
               <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />
             </>
           ) : null}
