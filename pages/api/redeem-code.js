@@ -27,14 +27,24 @@ module.exports = async (req, res) => {
         await db.runTransaction(async (tx) => {
             const snap = await tx.get(refRef);
             const codesSnap = await tx.get(codesRef);
+            const buyerSnap = await tx.get(buyerRef);
 
             if (!snap.exists) throw new Error('INVALID_CODE');
             const data = snap.data();
             if (data.isUsed === true) throw new Error('ALREADY_USED');
             if (data.creatorUid === buyerUid) throw new Error('OWN_CODE');
 
-            tx.update(refRef, { isUsed: true, usedByUid: buyerUid });
-            if (codesSnap.exists) tx.update(codesRef, { isUsed: true, usedByUid: buyerUid });
+            // Who redeemed it. The seller's code list shows this back to them in
+            // masked form, so it has to be recorded at the moment of redemption --
+            // `usedByUid` alone is a uid the seller cannot read anything from.
+            // The account document is the source of truth; the body is only a
+            // fallback for a client that has not written an email yet.
+            const buyerEmail = String(
+                buyerSnap.data()?.email || body.buyerEmail || ''
+            ).trim().toLowerCase();
+
+            tx.update(refRef, { isUsed: true, usedByUid: buyerUid, usedByEmail: buyerEmail || null });
+            if (codesSnap.exists) tx.update(codesRef, { isUsed: true, usedByUid: buyerUid, usedByEmail: buyerEmail || null });
             tx.set(buyerRef, {
                 freeUsesRemaining: admin.firestore.FieldValue.increment(FREE_USES_PER_CODE),
                 seller_id: data.creatorUid
