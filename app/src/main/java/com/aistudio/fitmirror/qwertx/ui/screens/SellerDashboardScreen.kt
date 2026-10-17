@@ -389,6 +389,20 @@ private fun MyCustomersCampaignTab() {
     var isSending by remember { mutableStateOf(false) }
     var campaignSent by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    // Who this campaign will actually reach. Read from /api/customers, which
+    // lists the addresses the referral link has collected for this seller.
+    var customerCount by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) {
+        val user = FirebaseAuth.getInstance().currentUser ?: return@LaunchedEffect
+        try {
+            val token = user.getIdToken(false).await().token ?: return@LaunchedEffect
+            val response = RetrofitClient.paymentApi.customers("Bearer $token")
+            if (response.isSuccessful) customerCount = response.body()?.count
+        } catch (_: Exception) {
+            // Leave the count unknown; sending still reports the real number.
+        }
+    }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         selectedPhotoUri = uri
         campaignSent = false
@@ -399,9 +413,9 @@ private fun MyCustomersCampaignTab() {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Smart Size-Match Campaigns", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Email Campaigns", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
-            "Upload a garment photo with an AA battery or 30 cm ruler visible to find customers in its size.",
+            "Upload a garment photo, write your message, and it is emailed to everyone who signed in through your referral link.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -411,7 +425,15 @@ private fun MyCustomersCampaignTab() {
             colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E))
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Only customers who opted in to seller emails are included.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    when (val n = customerCount) {
+                        null -> "Loading your customers..."
+                        0 -> "No customers yet. Share your referral link — everyone who signs in through it lands here."
+                        1 -> "1 customer will receive this."
+                        else -> "$n customers will receive this."
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
                 OutlinedButton(
                     onClick = { photoPicker.launch("image/*") },
                     modifier = Modifier.fillMaxWidth(),
@@ -477,7 +499,7 @@ private fun MyCustomersCampaignTab() {
                                 val photoUrl = ImageStorageRepository().uploadSellerProductPhoto(user.uid, photoUri)
                                     ?: throw IllegalStateException("Could not upload the garment photo.")
 
-                                statusMessage = "Finding matching customers..."
+                                statusMessage = "Preparing your audience..."
                                 val matchResponse = RetrofitClient.paymentApi.matchCustomers(
                                     "Bearer $token",
                                     MatchCustomersRequest(
@@ -491,7 +513,7 @@ private fun MyCustomersCampaignTab() {
                                 }
                                 val matchedCount = matchBody.matchCount ?: 0
                                 if (matchedCount == 0) {
-                                    statusMessage = "No opted-in customers match this garment size."
+                                    statusMessage = "No customers yet. Share your referral link first."
                                     return@launch
                                 }
 
@@ -505,7 +527,7 @@ private fun MyCustomersCampaignTab() {
                                     throw IllegalStateException(sendBody?.error ?: "Could not send email campaign.")
                                 }
                                 campaignSent = true
-                                statusMessage = "Campaign sent to ${sendBody.sentCount ?: matchedCount} matching customers."
+                                statusMessage = "Campaign sent to ${sendBody.sentCount ?: matchedCount} customers."
                             } catch (error: Exception) {
                                 statusMessage = error.localizedMessage ?: "Could not send email campaign."
                             } finally {

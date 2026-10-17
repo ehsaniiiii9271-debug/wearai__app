@@ -54,7 +54,16 @@ interface PaymentApi {
 
     @POST("/api/send-campaign")
     suspend fun sendCampaign(@Header("Authorization") authorization: String, @Body request: SendCampaignRequest): Response<SendCampaignResponse>
+
+    @GET("/api/customers")
+    suspend fun customers(@Header("Authorization") authorization: String): Response<CustomersResponse>
 }
+
+data class CustomersResponse(
+    val success: Boolean? = null,
+    val count: Int? = null,
+    val error: String? = null
+)
 
 data class PaymentRequest(
     val price_amount: String,
