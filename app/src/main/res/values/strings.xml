@@ -128,6 +128,10 @@
     <string name="free_test_button">Start Free Test</string>
     <string name="free_test_used_up">Your free test is finished. Buy a pack to continue.</string>
     <string name="generated_codes">Generated Codes (%1$d)</string>
+    <string name="available_codes">Available Codes (%1$d)</string>
+    <string name="used_codes">Used Codes (%1$d)</string>
+    <string name="no_available_codes">No unused codes left. Generate a new batch.</string>
+    <string name="no_used_codes">None of your codes have been used yet.</string>
     <string name="status_used">Status: USED</string>
     <string name="status_active">Status: ACTIVE</string>
     <string name="created">Created: %1$s</string>

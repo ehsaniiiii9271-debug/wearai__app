@@ -79,6 +79,7 @@ import com.aistudio.fitmirror.qwertx.R
 import com.aistudio.fitmirror.qwertx.data.AppConfig
 import com.aistudio.fitmirror.qwertx.data.GeminiMeasurementService
 import com.aistudio.fitmirror.qwertx.data.ImageStorageRepository
+import com.aistudio.fitmirror.qwertx.data.ReferralCode
 import com.aistudio.fitmirror.qwertx.data.api.MatchCustomersRequest
 import com.aistudio.fitmirror.qwertx.data.api.RetrofitClient
 import com.aistudio.fitmirror.qwertx.data.api.SendCampaignRequest
@@ -293,52 +294,45 @@ fun SellerDashboardScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-            Text(stringResource(R.string.generated_codes, referralCodes.size), fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(8.dp))
+
+            // Split rather than one flat list: a seller handing codes out needs
+            // the usable ones first, without scrolling past every redeemed
+            // entry to find them.
+            val availableCodes = referralCodes.filter { !it.isUsed }
+            val usedCodes = referralCodes.filter { it.isUsed }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(referralCodes) { code ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Referral Code", code.code))
-                                Toast.makeText(context, context.getString(R.string.code_copied), Toast.LENGTH_SHORT).show()
-                            },
-                        shape = RoundedCornerShape(8.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(code.code, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, letterSpacing = 2.sp)
-                                Text(
-                                    if (code.isUsed) stringResource(R.string.status_used) else stringResource(R.string.status_active),
-                                    color = if (code.isUsed) ErrorRed else SuccessGreen,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                val date = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(code.createdAt))
-                                Text(stringResource(R.string.created, date), style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (!code.isUsed) {
-                                IconButton(onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Referral Code", code.code))
-                                    Toast.makeText(context, context.getString(R.string.code_copied), Toast.LENGTH_SHORT).show()
-                                }) {
-                                    Icon(Icons.Default.ContentCopy, "Copy Code")
-                                }
-                            }
-                        }
+                item {
+                    Text(stringResource(R.string.available_codes, availableCodes.size), fontWeight = FontWeight.Bold)
+                }
+                if (availableCodes.isEmpty()) {
+                    item {
+                        Text(
+                            stringResource(R.string.no_available_codes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
+                items(availableCodes) { code -> SellerCodeCard(code) }
+
+                item {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(stringResource(R.string.used_codes, usedCodes.size), fontWeight = FontWeight.Bold)
+                }
+                if (usedCodes.isEmpty()) {
+                    item {
+                        Text(
+                            stringResource(R.string.no_used_codes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(usedCodes) { code -> SellerCodeCard(code) }
             }
         } else {
             MyCustomersCampaignTab()
@@ -671,3 +665,79 @@ fun SellerLinkCard(
     }
 }
 
+
+/**
+ * One code in the seller's list.
+ *
+ * Shared by both sections so a redeemed code keeps the same shape as an unused
+ * one -- the only differences are the status colour, the absence of a copy
+ * button (copying a spent code is never useful) and the buyer line.
+ */
+@Composable
+private fun SellerCodeCard(code: ReferralCode) {
+    val context = LocalContext.current
+    val copyToClipboard: () -> Unit = {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Referral Code", code.code))
+        Toast.makeText(context, context.getString(R.string.code_copied), Toast.LENGTH_SHORT).show()
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { copyToClipboard() },
+        shape = RoundedCornerShape(8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(code.code, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, letterSpacing = 2.sp)
+                Text(
+                    if (code.isUsed) stringResource(R.string.status_used) else stringResource(R.string.status_active),
+                    color = if (code.isUsed) ErrorRed else SuccessGreen,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                // Only a redeemed code has a buyer behind it. Masked so the
+                // seller can recognise the person without the list becoming an
+                // exportable list of their customers' addresses.
+                val buyerEmail = code.usedByEmail
+                if (code.isUsed && !buyerEmail.isNullOrBlank()) {
+                    Text(
+                        maskEmail(buyerEmail),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val date = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(code.createdAt))
+                Text(stringResource(R.string.created, date), style = MaterialTheme.typography.bodySmall)
+            }
+            if (!code.isUsed) {
+                IconButton(onClick = copyToClipboard) {
+                    Icon(Icons.Default.ContentCopy, "Copy Code")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * `ehsaniiiii9271@gmail.com` -> `e........1@gmail.com`.
+ *
+ * The first and last character of the local part are enough for a seller to
+ * recognise a customer they have spoken to, and not enough to reconstruct the
+ * address. The dot run is capped at 8 so a long local part does not push the
+ * domain off a narrow screen. Mirrors maskEmail in public/webapp/app.js.
+ */
+private fun maskEmail(email: String): String {
+    val at = email.indexOf('@')
+    if (at <= 0) return email
+    val local = email.substring(0, at)
+    val domain = email.substring(at)
+    if (local.length <= 2) return local.take(1) + "***" + domain
+    val dots = ".".repeat((local.length - 2).coerceIn(3, 8))
+    return local.first().toString() + dots + local.last() + domain
+}

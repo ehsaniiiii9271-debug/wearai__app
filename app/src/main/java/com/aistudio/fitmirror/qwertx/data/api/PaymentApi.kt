@@ -105,6 +105,8 @@ data class ReferralCodeDto(
     val creatorUid: String = "",
     val isUsed: Boolean = false,
     val usedByUid: String? = null,
+    // Set when the buyer redeemed the code, so the seller can see who took it.
+    val usedByEmail: String? = null,
     val createdAt: Long = 0L
 )
 

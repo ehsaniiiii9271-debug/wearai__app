@@ -11,6 +11,7 @@ data class ReferralCode(
     val creatorUid: String = "",
     val isUsed: Boolean = false,
     val usedByUid: String? = null,
+    val usedByEmail: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -44,7 +45,7 @@ class ReferralRepository {
             val resp = RetrofitClient.paymentApi.listCodes("Bearer $token", creatorUid)
             val body = resp.body()
             if (resp.isSuccessful && body != null && body.success == true && body.codes != null) {
-                body.codes.map { dto -> ReferralCode(code = dto.code, creatorUid = dto.creatorUid, isUsed = dto.isUsed, usedByUid = dto.usedByUid, createdAt = dto.createdAt) }
+                body.codes.map { dto -> ReferralCode(code = dto.code, creatorUid = dto.creatorUid, isUsed = dto.isUsed, usedByUid = dto.usedByUid, usedByEmail = dto.usedByEmail, createdAt = dto.createdAt) }
             } else emptyList()
         } catch (e: Exception) {
             emptyList()
