@@ -300,7 +300,24 @@ fun SellerDashboardScreen(
             // entry to find them.
             val availableCodes = referralCodes.filter { !it.isUsed }
             val usedCodes = referralCodes.filter { it.isUsed }
-            var showUsedCodes by remember { mutableStateOf(false) }
+            var codesTab by remember { mutableStateOf(0) }
+
+            // Two tabs rather than one long list. In a left-to-right UI the
+            // leftmost tab is the one people read first, so the codes a seller
+            // still has to hand out go there; the history sits on the right.
+            Spacer(modifier = Modifier.height(4.dp))
+            TabRow(selectedTabIndex = codesTab) {
+                Tab(
+                    selected = codesTab == 0,
+                    onClick = { codesTab = 0 },
+                    text = { Text(stringResource(R.string.tab_available, availableCodes.size), fontSize = 13.sp) }
+                )
+                Tab(
+                    selected = codesTab == 1,
+                    onClick = { codesTab = 1 },
+                    text = { Text(stringResource(R.string.tab_used, usedCodes.size), fontSize = 13.sp) }
+                )
+            }
 
             // weight(1f), not fillMaxSize(): inside a Column the latter asks for
             // the whole screen height *after* the header, so the list ran off the
@@ -309,50 +326,29 @@ fun SellerDashboardScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Used codes come first, collapsed. A seller can hold hundreds of
-                // unused codes, so a used section placed after them sat at the end
-                // of a 300-row scroll -- present, but unreachable. One collapsed
-                // row at the top keeps both sections on the first screen.
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(stringResource(R.string.used_codes, usedCodes.size), fontWeight = FontWeight.Bold)
-                        if (usedCodes.isNotEmpty()) {
-                            TextButton(onClick = { showUsedCodes = !showUsedCodes }) {
-                                Text(stringResource(if (showUsedCodes) R.string.hide_used_codes else R.string.show_used_codes))
-                            }
+                if (codesTab == 0) {
+                    if (availableCodes.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(R.string.no_available_codes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-                }
-                if (usedCodes.isEmpty()) {
-                    item {
-                        Text(
-                            stringResource(R.string.no_used_codes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    items(availableCodes) { code -> SellerCodeCard(code) }
+                } else {
+                    if (usedCodes.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(R.string.no_used_codes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                } else if (showUsedCodes) {
                     items(usedCodes) { code -> SellerCodeCard(code) }
                 }
-
-                item {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(stringResource(R.string.available_codes, availableCodes.size), fontWeight = FontWeight.Bold)
-                }
-                if (availableCodes.isEmpty()) {
-                    item {
-                        Text(
-                            stringResource(R.string.no_available_codes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                items(availableCodes) { code -> SellerCodeCard(code) }
             }
         } else {
             MyCustomersCampaignTab()
@@ -721,13 +717,15 @@ private fun SellerCodeCard(code: ReferralCode) {
                     color = if (code.isUsed) ErrorRed else SuccessGreen,
                     style = MaterialTheme.typography.bodySmall
                 )
-                // Only a redeemed code has a buyer behind it. Masked so the
-                // seller can recognise the person without the list becoming an
-                // exportable list of their customers' addresses.
-                val buyerEmail = code.usedByEmail
-                if (code.isUsed && !buyerEmail.isNullOrBlank()) {
+                // Every redeemed code shows who took it. Most older redemptions
+                // came from guest accounts that never had an address, so the line
+                // says so rather than being silently absent -- otherwise it reads
+                // as a bug on every card but one.
+                if (code.isUsed) {
+                    val buyerEmail = code.usedByEmail
                     Text(
-                        maskEmail(buyerEmail),
+                        if (buyerEmail.isNullOrBlank()) stringResource(R.string.no_buyer_email)
+                        else maskEmail(buyerEmail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

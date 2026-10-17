@@ -2090,8 +2090,8 @@
     $$('[data-copy-code]', appEl).forEach((b) => {
       b.onclick = async () => { if (await copyText(b.dataset.copyCode)) toast('Code Copied!', 'ok'); };
     });
-    $$('[data-toggle-used]', appEl).forEach((b) => {
-      b.onclick = () => { codesShowUsed = !codesShowUsed; paintSeller(); };
+    $$('[data-codes-tab]', appEl).forEach((b) => {
+      b.onclick = () => { codesTab = parseInt(b.dataset.codesTab, 10) || 0; paintSeller(); };
     });
     bindCustomersTab();
   }
@@ -2186,7 +2186,7 @@
     const row = (c) =>
       '<div class="code-row"><div><div class="code">' + esc(c.code) + '</div>' +
       '<div class="tiny ' + (c.isUsed ? 'error' : 'success') + '">Status: ' + (c.isUsed ? 'USED' : 'ACTIVE') + '</div>' +
-      (c.isUsed && c.usedByEmail ? '<div class="tiny muted">' + esc(maskEmail(c.usedByEmail)) + '</div>' : '') +
+      (c.isUsed ? '<div class="tiny muted">' + esc(c.usedByEmail ? maskEmail(c.usedByEmail) : 'Guest (no email)') + '</div>' : '') +
       '<div class="tiny muted">Created: ' + esc(formatDate(c.createdAt)) + '</div></div>' +
       (c.isUsed ? '' : '<button class="copy" data-copy-code="' + esc(c.code) + '" aria-label="Copy code">&#128203;</button>') +
       '</div>';
@@ -2196,23 +2196,25 @@
         '<p class="body-3 muted">No codes generated yet.</p>';
     }
 
-    // Used codes come first, collapsed. A seller can hold hundreds of unused
-    // codes, so a used section placed after them sat at the end of a 300-row
-    // scroll -- present, but unreachable. Mirrors the Android dashboard.
-    return '<div class="row" style="align-items:center;justify-content:space-between;margin:0 0 8px">' +
-      '<p class="bold" style="margin:0">Used Codes (' + used.length + ')</p>' +
-      (used.length
-        ? '<button class="tiny bold" data-toggle-used="1" style="background:none;border:0;color:var(--secondary);cursor:pointer;padding:4px 0">' +
-          (codesShowUsed ? 'Hide' : 'Show') + '</button>'
-        : '') +
+    // Two tabs rather than one long list. In a left-to-right UI the leftmost tab
+    // is read first, so the codes the seller still has to hand out go there; the
+    // history sits on the right. Mirrors the Android dashboard.
+    const tabBtn = (idx, label, active) =>
+      '<button data-codes-tab="' + idx + '" style="flex:1;background:none;border:0;border-bottom:2px solid ' +
+      (active ? 'var(--secondary)' : 'transparent') + ';color:' + (active ? 'var(--secondary)' : 'inherit') +
+      ';font-weight:700;font-size:13px;padding:8px 4px;cursor:pointer">' + label + '</button>';
+
+    const list = (items, empty) => items.length
+      ? '<div class="stack sm">' + items.map(row).join('') + '</div>'
+      : '<p class="body-3 muted">' + empty + '</p>';
+
+    return '<div class="row" style="margin:0 0 8px">' +
+      tabBtn(0, 'Available (' + active.length + ')', codesTab === 0) +
+      tabBtn(1, 'Used (' + used.length + ')', codesTab === 1) +
       '</div>' +
-      (used.length === 0
-        ? '<p class="body-3 muted">None of your codes have been used yet.</p>'
-        : (codesShowUsed ? '<div class="stack sm">' + used.map(row).join('') + '</div>' : '')) +
-      '<p class="bold" style="margin:20px 0 8px">Available Codes (' + active.length + ')</p>' +
-      (active.length
-        ? '<div class="stack sm">' + active.map(row).join('') + '</div>'
-        : '<p class="body-3 muted">No unused codes left. Generate a new batch.</p>');
+      (codesTab === 0
+        ? list(active, 'No unused codes left. Generate a new batch.')
+        : list(used, 'None of your codes have been used yet.'));
   }
 
   function formatDate(ms) {
@@ -2239,7 +2241,7 @@
 
   // SellerDashboardScreen.MyCustomersCampaignTab — smart size-match campaigns.
   let campaignPhoto = null;
-  let codesShowUsed = false;
+  let codesTab = 0;
 
   function customersHtml() {
     return '<div class="stack" style="margin-top:20px">' +
