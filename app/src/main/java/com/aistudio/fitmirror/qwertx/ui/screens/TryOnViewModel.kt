@@ -325,7 +325,7 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // The server creates the whole batch and deducts credits atomically.
+    // The server creates the batch and deducts credits atomically.
     fun generateReferralCodes() {
         val user = auth.currentUser ?: return
         if (_isGeneratingReferralCodes.value) return
@@ -333,11 +333,12 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val profile = sellerRepository.getSellerProfile(user.uid, user.email ?: "")
-                if (profile.credits < 30) {
-                    _referralMessage.value = getApplication<Application>().getString(R.string.generate_codes_needs_30_credits)
+                if (profile.credits <= 0) {
+                    _referralMessage.value = getApplication<Application>().getString(R.string.no_credits_message)
                     return@launch
                 }
-                val result = referralRepository.generateCodes(user.uid)
+                val countToGenerate = minOf(profile.credits, 30)
+                val result = referralRepository.generateCodes(user.uid, countToGenerate)
                 if (result.isSuccess) {
                     val codes = result.getOrNull().orEmpty()
                     // The API already deducts the credit transactionally. Read
@@ -350,7 +351,7 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     loadGeneratedReferralCodes()
                 } else {
-                    _referralMessage.value = "Could not generate code. Check your connection and try again."
+                    _referralMessage.value = result.exceptionOrNull()?.localizedMessage ?: "Could not generate code. Check your connection and try again."
                 }
             } catch (e: Exception) {
                 _referralMessage.value = "Could not generate code. Check your connection and try again."

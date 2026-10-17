@@ -27,32 +27,52 @@ module.exports = async (req, res) => {
     const humanImg = `data:image/jpeg;base64,${clean(rawPerson)}`;
     const garmImg = `data:image/jpeg;base64,${clean(rawCloth)}`;
 
-    // ساخت Prediction با شناسه معتبر نسخه فعال IDM-VTON
-    const response = await fetch('https://api.replicate.com/v1/predictions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${REPLICATE_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        version: 'c35656001fa8bd9e040f317f41ca73a2d110aeee5058524ca4172e393b970acd',
-        input: {
-          human_img: humanImg,
-          garm_img: garmImg,
-          garment_des: 'clothing item',
-          category: 'upper_body',
-          crop: false,
-          steps: 30
+    // ساخت Prediction با استفاده از مدل فعال Replicate
+    const modelsToTry = [
+      'https://api.replicate.com/v1/models/cuuupid/idm-vton/predictions',
+      'https://api.replicate.com/v1/models/yisol/idm-vton/predictions',
+      'https://api.replicate.com/v1/models/fashn-ai/fashn-tryon/predictions'
+    ];
+
+    let pred = null;
+    let lastError = null;
+
+    for (const modelUrl of modelsToTry) {
+      try {
+        const response = await fetch(modelUrl, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${REPLICATE_KEY}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            input: {
+              human_img: humanImg,
+              garm_img: garmImg,
+              garment_des: 'clothing item',
+              category: 'upper_body',
+              crop: false,
+              steps: 30
+            }
+          })
+        });
+
+        const data = await response.json();
+        if (response.ok && data && (data.id || data.urls)) {
+          pred = data;
+          break;
+        } else {
+          lastError = data.detail || JSON.stringify(data);
         }
-      })
-    });
+      } catch (err) {
+        lastError = err.message;
+      }
+    }
 
-    const pred = await response.json();
-
-    if (!response.ok) {
+    if (!pred) {
       return res.status(200).json({
         success: false,
-        error: `Replicate: ${pred.detail || JSON.stringify(pred)}`
+        error: `Replicate: ${lastError || 'خطا در برقراری ارتباط با مدل Replicate'}`
       });
     }
 

@@ -77,17 +77,6 @@ async function issueCode({ publicKey, email, res }) {
         }
     }
 
-    // The link hands the same code back to a returning buyer, which is right
-    // while it is unused. Once the buyer has redeemed it in the app, showing it
-    // again just sends them to a code the app refuses, so say so instead.
-    if (await linkPool.isCodeUsed(claim.code)) {
-        return res.status(409).json({
-            success: false,
-            alreadyUsed: true,
-            error: 'You have already used the code from this seller.'
-        });
-    }
-
     return res.status(200).json({
         success: true,
         code: claim.code,

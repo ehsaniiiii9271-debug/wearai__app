@@ -240,7 +240,8 @@ fun SellerDashboardScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            val canGenerate = credits >= 30
+            val canGenerate = credits > 0
+            val countToGenerate = minOf(credits, 30)
 
             Button(
                 onClick = { viewModel.generateReferralCodes() },
@@ -250,7 +251,8 @@ fun SellerDashboardScreen(
             ) {
                 Text(
                     if (isGeneratingReferralCodes) stringResource(R.string.generating_30_codes)
-                    else stringResource(R.string.generate_30_codes, credits)
+                    else if (credits >= 30) stringResource(R.string.generate_30_codes, credits)
+                    else stringResource(R.string.generate_custom_codes, countToGenerate, credits)
                 )
             }
 
@@ -258,7 +260,6 @@ fun SellerDashboardScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = when {
-                        credits in 1..29 -> stringResource(R.string.generate_codes_needs_30_credits)
                         inTest -> stringResource(R.string.free_test_generate_code_disabled)
                         else -> stringResource(R.string.generate_code_needs_pack)
                     },
@@ -339,9 +340,9 @@ fun SellerDashboardScreen(
                     }
                 }
             }
-            } else {
-                MyCustomersCampaignTab()
-            }
+        } else {
+            MyCustomersCampaignTab()
+        }
         }
     }
 
@@ -580,10 +581,6 @@ fun SellerLinkCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             if (publicKey.isBlank()) {
-                // Two different situations look identical from here, so say which
-                // one it is: a seller with no credits genuinely has nothing yet,
-                // while one who holds credits is mid-provisioning (or the mint
-                // failed) and just needs a retry.
                 Text(
                     text = if (credits > 0) "Preparing your link..."
                     else "Buy a pack to get your referral link",

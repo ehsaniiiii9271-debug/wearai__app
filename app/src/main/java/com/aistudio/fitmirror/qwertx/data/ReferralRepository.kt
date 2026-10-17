@@ -16,7 +16,7 @@ data class ReferralCode(
 
 class ReferralRepository {
 
-    suspend fun generateCodes(creatorUid: String): Result<List<String>> {
+    suspend fun generateCodes(creatorUid: String, count: Int = 30): Result<List<String>> {
         return try {
             val user = FirebaseAuth.getInstance().currentUser
                 ?: return Result.failure(Exception("Sign in as a seller to generate codes."))
@@ -25,12 +25,12 @@ class ReferralRepository {
                 ?: return Result.failure(Exception("Could not verify seller account."))
             val resp = RetrofitClient.paymentApi.generateCodes(
                 authorization = "Bearer $token",
-                request = GenerateCodesRequest()
+                request = GenerateCodesRequest(count = count)
             )
             val body = resp.body()
             val codes = body?.codes.orEmpty()
-            if (resp.isSuccessful && body?.success == true && codes.size == 30) Result.success(codes)
-            else Result.failure(Exception(body?.error ?: resp.errorBody()?.string() ?: "Failed to generate 30 codes."))
+            if (resp.isSuccessful && body?.success == true && codes.isNotEmpty()) Result.success(codes)
+            else Result.failure(Exception(body?.error ?: resp.errorBody()?.string() ?: "Failed to generate codes."))
         } catch (e: Exception) {
             Result.failure(e)
         }

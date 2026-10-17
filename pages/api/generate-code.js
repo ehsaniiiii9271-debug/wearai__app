@@ -47,14 +47,16 @@ module.exports = async (req, res) => {
         await db.runTransaction(async (transaction) => {
             const sellerSnapshot = await transaction.get(sellerRef);
             const credits = Number(sellerSnapshot.data()?.credits || 0);
-            if (!sellerSnapshot.exists || credits < requestedCount) {
+            if (!sellerSnapshot.exists || credits <= 0) {
                 const error = new Error('INSUFFICIENT_CREDITS');
                 error.statusCode = 409;
                 throw error;
             }
 
+            const countToGenerate = Math.min(requestedCount, credits, BATCH_SIZE);
+
             const selectedCodes = [];
-            for (let i = 0; i < requestedCount; i++) {
+            for (let i = 0; i < countToGenerate; i++) {
                 let selectedCode = null;
                 for (let attempt = 0; attempt < 30 && selectedCode === null; attempt++) {
                     const candidate = makeCode();
@@ -92,14 +94,14 @@ module.exports = async (req, res) => {
                 });
             }
 
-            transaction.update(sellerRef, { credits: credits - requestedCount });
+            transaction.update(sellerRef, { credits: credits - countToGenerate });
             generatedCodes = selectedCodes;
         });
 
         return res.status(200).json({ success: true, codes: generatedCodes, count: generatedCodes.length });
     } catch (error) {
         if (error.message === 'INSUFFICIENT_CREDITS') {
-            return res.status(409).json({ success: false, error: 'At least 30 credits are required.' });
+            return res.status(409).json({ success: false, error: 'No credits available.' });
         }
 
         const statusCode = error.statusCode || (
