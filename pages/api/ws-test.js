@@ -36,9 +36,14 @@ async function uploadMedia(key, buffer, mime, filename) {
   if (!upload.url) throw new Error(`no upload url: ${JSON.stringify(ticket).slice(0, 200)}`);
 
   const headers = {};
-  for (const h of upload.headers || []) {
-    if (Array.isArray(h) && h.length >= 2) headers[h[0]] = h[1];
-    else if (h && h.name) headers[h.name] = h.value;
+  const raw = upload.headers;
+  if (Array.isArray(raw)) {
+    for (const h of raw) {
+      if (Array.isArray(h) && h.length >= 2) headers[h[0]] = h[1];
+      else if (h && h.name) headers[h.name] = h.value;
+    }
+  } else if (raw && typeof raw === 'object') {
+    Object.assign(headers, raw);
   }
   if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
     headers['Content-Type'] = mime;
