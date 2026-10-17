@@ -134,7 +134,6 @@
     <string name="no_used_codes">None of your codes have been used yet.</string>
     <string name="tab_available">Available (%1$d)</string>
     <string name="tab_used">Used (%1$d)</string>
-    <string name="no_buyer_email">Guest (no email)</string>
     <string name="show_used_codes">Show</string>
     <string name="hide_used_codes">Hide</string>
     <string name="status_used">Status: USED</string>

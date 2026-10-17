@@ -2191,7 +2191,6 @@
     const row = (c) =>
       '<div class="code-row"><div><div class="code">' + esc(c.code) + '</div>' +
       '<div class="tiny ' + (c.isUsed ? 'error' : 'success') + '">Status: ' + (c.isUsed ? 'USED' : 'ACTIVE') + '</div>' +
-      (c.isUsed ? '<div class="tiny muted">' + esc(c.usedByEmail ? maskEmail(c.usedByEmail) : 'Guest (no email)') + '</div>' : '') +
       '<div class="tiny muted">Created: ' + esc(formatDate(c.createdAt)) + '</div></div>' +
       (c.isUsed ? '' : '<button class="copy" data-copy-code="' + esc(c.code) + '" aria-label="Copy code">&#128203;</button>') +
       '</div>';
@@ -2228,21 +2227,6 @@
     return new Date(n).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
   }
 
-  // ehsaniiiii9271@gmail.com -> e........1@gmail.com
-  // First and last character of the local part is enough for a seller to
-  // recognise a customer they have spoken to, and not enough to rebuild the
-  // address. Capped at 8 dots so a long local part does not push the domain off
-  // a narrow screen. Mirrors maskEmail in SellerDashboardScreen.kt.
-  function maskEmail(email) {
-    const value = String(email || '');
-    const at = value.indexOf('@');
-    if (at <= 0) return value;
-    const local = value.slice(0, at);
-    const domain = value.slice(at);
-    if (local.length <= 2) return local.slice(0, 1) + '***' + domain;
-    const dots = '.'.repeat(Math.min(Math.max(local.length - 2, 3), 8));
-    return local.slice(0, 1) + dots + local.slice(-1) + domain;
-  }
 
   // SellerDashboardScreen.MyCustomersCampaignTab — smart size-match campaigns.
   let campaignPhoto = null;

@@ -729,19 +729,6 @@ private fun SellerCodeCard(code: ReferralCode) {
                     color = if (code.isUsed) ErrorRed else SuccessGreen,
                     style = MaterialTheme.typography.bodySmall
                 )
-                // Every redeemed code shows who took it. Most older redemptions
-                // came from guest accounts that never had an address, so the line
-                // says so rather than being silently absent -- otherwise it reads
-                // as a bug on every card but one.
-                if (code.isUsed) {
-                    val buyerEmail = code.usedByEmail
-                    Text(
-                        if (buyerEmail.isNullOrBlank()) stringResource(R.string.no_buyer_email)
-                        else maskEmail(buyerEmail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 val date = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(code.createdAt))
                 Text(stringResource(R.string.created, date), style = MaterialTheme.typography.bodySmall)
             }
@@ -752,22 +739,4 @@ private fun SellerCodeCard(code: ReferralCode) {
             }
         }
     }
-}
-
-/**
- * `ehsaniiiii9271@gmail.com` -> `e........1@gmail.com`.
- *
- * The first and last character of the local part are enough for a seller to
- * recognise a customer they have spoken to, and not enough to reconstruct the
- * address. The dot run is capped at 8 so a long local part does not push the
- * domain off a narrow screen. Mirrors maskEmail in public/webapp/app.js.
- */
-private fun maskEmail(email: String): String {
-    val at = email.indexOf('@')
-    if (at <= 0) return email
-    val local = email.substring(0, at)
-    val domain = email.substring(at)
-    if (local.length <= 2) return local.take(1) + "***" + domain
-    val dots = ".".repeat((local.length - 2).coerceIn(3, 8))
-    return local.first().toString() + dots + local.last() + domain
 }
