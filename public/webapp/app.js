@@ -2091,7 +2091,14 @@
       b.onclick = async () => { if (await copyText(b.dataset.copyCode)) toast('Code Copied!', 'ok'); };
     });
     $$('[data-codes-tab]', appEl).forEach((b) => {
-      b.onclick = () => { codesTab = parseInt(b.dataset.codesTab, 10) || 0; paintSeller(); };
+      b.onclick = () => {
+        codesTab = parseInt(b.dataset.codesTab, 10) || 0;
+        paintSeller();
+        // The page keeps its scroll offset across the re-render, so switching
+        // from a long Available list to a short Used one landed past the end of
+        // the new list and showed nothing. Same bug as the Android LazyColumn.
+        window.scrollTo(0, 0);
+      };
     });
     bindCustomersTab();
   }
@@ -2107,7 +2114,6 @@
       // with no credits genuinely has nothing yet, while one holding credits is
       // mid-provisioning and just needs a retry.
       card.innerHTML = '<p class="title-md center" style="margin:0">Your Referral Link</p>' +
-        '<p class="body-3 center" style="margin:4px 0 12px">Share this link with your customers. They\'ll get a code instantly.</p>' +
         '<p class="body-3 bold center error">' +
         (credits > 0 ? 'Preparing your link...' : 'Buy a pack to get your referral link') + '</p>' +
         (credits > 0 ? '<div class="center"><button class="text-btn" id="sd-link-retry">Refresh</button></div>' : '');
@@ -2122,12 +2128,11 @@
 
     const link = REFERRAL_LINK_BASE + publicKey;
     card.innerHTML = '<p class="title-md center" style="margin:0">Your Referral Link</p>' +
-      '<p class="body-3 center" style="margin:4px 0 12px">Share this link with your customers. They\'ll get a code instantly.</p>' +
-      '<div class="link-box">' + esc(link) + '</div>' +
-      '<div class="row gap-sm" style="margin-top:12px">' +
+      '<div class="link-box" style="margin-top:8px">' + esc(link) + '</div>' +
+      '<div class="row gap-sm" style="margin-top:8px">' +
       '<button class="btn sm grow" id="sd-copy-link" style="text-transform:none;letter-spacing:0">&#128203; Copy Link</button>' +
       '<button class="btn sm outline grow" id="sd-share-link" style="text-transform:none;letter-spacing:0">&#128228; Share</button></div>' +
-      '<p class="body-3 center" id="sd-link-status" style="margin:10px 0 0"></p>';
+      '<p class="body-3 center" id="sd-link-status" style="margin:6px 0 0"></p>';
 
     $('#sd-copy-link').onclick = async () => { if (await copyText(link)) toast('Link copied!', 'ok'); };
     $('#sd-share-link').onclick = async () => {

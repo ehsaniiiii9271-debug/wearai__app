@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -71,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.fitmirror.qwertx.ui.theme.ErrorRed
@@ -140,7 +143,7 @@ fun SellerDashboardScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.seller_dashboard_title), fontWeight = FontWeight.Bold, letterSpacing = 1.sp) },
+                title = { Text(stringResource(R.string.seller_dashboard_title), fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 0.5.sp) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
@@ -160,13 +163,13 @@ fun SellerDashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.available_credits, credits), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                TextButton(onClick = { viewModel.loadSellerProfile() }) {
-                    Text(stringResource(R.string.refresh_sync))
+                Text(stringResource(R.string.available_credits, credits), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                TextButton(onClick = { viewModel.loadSellerProfile() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                    Text(stringResource(R.string.refresh_sync), fontSize = 12.sp)
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // The seller's own shareable link. Generating individual codes stays
             // on the single button further down the screen.
@@ -176,14 +179,14 @@ fun SellerDashboardScreen(
                 onRefreshLink = { viewModel.loadSellerProfile() }
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             TabRow(selectedTabIndex = selectedDashboardTab) {
                 Tab(selected = selectedDashboardTab == 0, onClick = { selectedDashboardTab = 0 }, text = { Text("Overview") })
                 Tab(selected = selectedDashboardTab == 1, onClick = { selectedDashboardTab = 1 }, text = { Text("My Customers") })
             }
 
             if (selectedDashboardTab == 0) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -302,6 +305,13 @@ fun SellerDashboardScreen(
             val usedCodes = referralCodes.filter { it.isUsed }
             var codesTab by remember { mutableStateOf(0) }
 
+            // The list keeps its scroll offset when the tab changes, so switching
+            // from a 354-code list that was scrolled down left the 8-code Used
+            // list parked past its own end: the count said 8 and no card was
+            // visible. Jump back to the top whenever the tab changes.
+            val codesListState = rememberLazyListState()
+            LaunchedEffect(codesTab) { codesListState.scrollToItem(0) }
+
             // Two tabs rather than one long list. In a left-to-right UI the
             // leftmost tab is the one people read first, so the codes a seller
             // still has to hand out go there; the history sits on the right.
@@ -323,6 +333,7 @@ fun SellerDashboardScreen(
             // the whole screen height *after* the header, so the list ran off the
             // bottom edge and only its first card was ever visible.
             LazyColumn(
+                state = codesListState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -572,23 +583,18 @@ fun SellerLinkCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Heading only. The two-line description under it cost about 40dp of
+            // a phone screen and repeated what the Copy and Share buttons say.
             Text(
                 text = "Your Referral Link",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Share this link with your customers. They'll get a code instantly.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (publicKey.isBlank()) {
                 Text(
@@ -613,19 +619,22 @@ fun SellerLinkCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.White)
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = link,
                     style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
                     color = Color.Black,
                     fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -637,13 +646,14 @@ fun SellerLinkCard(
                         clipboard.setPrimaryClip(ClipData.newPlainText("WearAI referral link", link))
                         Toast.makeText(context, "Link copied!", Toast.LENGTH_SHORT).show()
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(36.dp),
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Copy Link", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Copy Link", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
@@ -656,22 +666,24 @@ fun SellerLinkCard(
                             Intent.createChooser(sendIntent, "Share link")
                         )
                     },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.weight(1f).height(36.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {
-                    Icon(Icons.Default.Share, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.Share, null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Share", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
             openCodes?.let { open ->
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 val statusText = if (isLoading) "Loading..." else "$open of $batchSize codes ready"
                 val statusColor = if (open > 0) Color(0xFF3DDC84) else MaterialTheme.colorScheme.error
                 Text(
                     text = statusText,
                     style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
                     color = statusColor,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
