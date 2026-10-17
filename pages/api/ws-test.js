@@ -86,6 +86,27 @@ module.exports = async (req, res) => {
   if (!key) return res.status(400).json({ error: 'missing key' });
 
   const started = Date.now();
+
+  // Second call: the task already exists, just collect it. The Vercel function
+  // budget is 60s and generation can take longer, so submit and collect are
+  // separate invocations.
+  if (req.body?.taskId) {
+    try {
+      const result = await pollResult(key, String(req.body.taskId), Date.now() + 45000);
+      if (!result.ok) return res.status(502).json({ error: result.error, taskId: req.body.taskId });
+      const img = await fetch(result.url);
+      if (!img.ok) return res.status(502).json({ error: `download ${img.status}`, url: result.url });
+      return res.status(200).json({
+        success: true,
+        ms: Date.now() - started,
+        resultUrl: result.url,
+        imageBase64: Buffer.from(await img.arrayBuffer()).toString('base64')
+      });
+    } catch (error) {
+      return res.status(500).json({ error: error.message });
+    }
+  }
+
   try {
     const person = parseDataUri(req.body?.person);
     const cloth = parseDataUri(req.body?.cloth);
@@ -113,19 +134,8 @@ module.exports = async (req, res) => {
     const id = submitted?.data?.id || submitted?.id;
     if (!id) return res.status(502).json({ error: `no task id: ${JSON.stringify(submitted).slice(0, 300)}` });
 
-    const result = await pollResult(key, id, Date.now() + 50000);
-    if (!result.ok) return res.status(502).json({ error: result.error, taskId: id });
-
-    const img = await fetch(result.url);
-    if (!img.ok) return res.status(502).json({ error: `download ${img.status}`, url: result.url });
-
-    return res.status(200).json({
-      success: true,
-      ms: Date.now() - started,
-      taskId: id,
-      resultUrl: result.url,
-      imageBase64: Buffer.from(await img.arrayBuffer()).toString('base64')
-    });
+    // Hand the id back instead of blocking on the result.
+    return res.status(200).json({ success: true, stage: 'submitted', taskId: id, ms: Date.now() - started });
   } catch (error) {
     return res.status(500).json({ error: error.message });
   }
