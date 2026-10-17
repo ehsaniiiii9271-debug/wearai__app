@@ -206,14 +206,15 @@ function renderForm({ sellerName, publicKey }) {
             return response.json().then(function (data) { return { ok: response.ok, data: data }; });
           }).then(function (res) {
             if (res.data && res.data.alreadyUsed) {
-              // They did get a code; they have simply spent it. Keep the
-              // signed-in context instead of throwing the login form back at them.
+              // One code per email. They already claimed it and already spent
+              // it, so there is nothing left to hand out on this link -- show
+              // that plainly instead of a code the app would reject.
               whoEl.textContent = user.email;
               codeEl.hidden = true;
               copyEl.hidden = true;
-              hintEl.textContent = 'Ask the seller if you need another one.';
+              hintEl.textContent = 'Each email gets one code, and this one has already been used.';
               show('code');
-              setMessage(res.data.error || 'You have already used your code.', 'warn');
+              setMessage('You have already used the code for this email.', 'warn');
               return;
             }
             if (!res.ok || !res.data || res.data.success !== true || !res.data.code) {

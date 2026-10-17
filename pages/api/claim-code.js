@@ -81,7 +81,10 @@ async function issueCode({ publicKey, email, res }) {
         success: true,
         code: claim.code,
         sellerName: linkPool.displayName(seller),
-        alreadyClaimed: claim.alreadyClaimed
+        alreadyClaimed: claim.alreadyClaimed,
+        // Already redeemed in the app. The page uses this to hide the code
+        // instead of showing something the app will refuse.
+        alreadyUsed: claim.alreadyUsed === true
     });
 }
 
