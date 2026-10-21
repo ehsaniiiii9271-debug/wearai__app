@@ -89,6 +89,21 @@ module.exports = async (req, res) => {
             is_fee_paid_by_user: true
         }, { headers: { 'x-api-key': apikey, 'Content-Type': 'application/json' }, timeout: 8000 });
 
+        // Keep the NOWPayments payment id on the order. check-payment uses it to
+        // ask NOWPayments directly whether this was paid, so a purchase no longer
+        // depends on the IPN callback arriving (and therefore no longer depends
+        // on NOWPAYMENTS_IPN_SECRET being configured).
+        if (orderId && response.data?.payment_id) {
+            try {
+                await admin.firestore().collection('orders').doc(orderId).set({
+                    paymentId: String(response.data.payment_id),
+                    payAddress: response.data.pay_address || null,
+                    payAmount: response.data.pay_amount || null,
+                    payCurrency: response.data.pay_currency || null
+                }, { merge: true });
+            } catch (e) { console.error('order payment_id write failed:', e.message); }
+        }
+
         res.status(200).json(response.data);
     } catch (error) {
         console.error('NowPayments Error:', error.message);
