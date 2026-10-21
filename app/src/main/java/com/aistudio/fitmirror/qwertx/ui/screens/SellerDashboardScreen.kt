@@ -113,6 +113,10 @@ fun SellerDashboardScreen(
 
     var pageId by remember { mutableStateOf(prefs.getString("seller_page_id", "") ?: "") }
     var showPageIdInfo by remember { mutableStateOf(false) }
+    // Following @wearai is the price of having your handle printed on buyer
+    // photos. Instagram has no API that lets us verify a follow, so this is a
+    // self-declared gate: the field stays locked until the seller confirms.
+    var followsWearAi by remember { mutableStateOf(prefs.getBoolean("seller_follows_wearai", false)) }
     var selectedDashboardTab by remember { mutableStateOf(0) }
 
     val platforms = listOf(
@@ -220,11 +224,63 @@ fun SellerDashboardScreen(
                     onValueChange = { pageId = it },
                     label = { Text(stringResource(R.string.page_id_label)) },
                     singleLine = true,
+                    enabled = followsWearAi,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = { showPageIdInfo = true }) {
                     Icon(Icons.Default.Info, "Info", tint = MaterialTheme.colorScheme.primary)
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                "Your handle is printed on every photo the buyer receives. When they share that photo, your page travels with it — free advertising. Following @${AppConfig.WEARAI_INSTAGRAM_HANDLE} is what unlocks the field: a public follower count is what makes WearAI look like a real business to the next buyer.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (!followsWearAi) {
+                OutlinedButton(
+                    onClick = {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(AppConfig.WEARAI_INSTAGRAM_URL))
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Share, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Follow @${AppConfig.WEARAI_INSTAGRAM_HANDLE} on Instagram", fontSize = 12.sp)
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Button(
+                    onClick = {
+                        prefs.edit().putBoolean("seller_follows_wearai", true).apply()
+                        followsWearAi = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary)
+                ) {
+                    Text("I followed — unlock my Page ID", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Page ID stays disabled until you confirm.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                Text(
+                    "✓ Unlocked — your handle will appear on buyer photos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SuccessGreen,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -235,6 +291,7 @@ fun SellerDashboardScreen(
                     viewModel.saveSellerSocial(selectedPlatform, pageId.trim())
                     Toast.makeText(context, "Saved: $selectedPlatform @${pageId.trim()}", Toast.LENGTH_SHORT).show()
                 },
+                enabled = followsWearAi,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {

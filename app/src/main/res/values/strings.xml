@@ -107,8 +107,8 @@
     <string name="scanner_ruler_button">📏 30cm Ruler (300mm)</string>
 
     <!-- Seller Dashboard -->
-    <string name="page_id_info_title">Why enter your Page ID?</string>
-    <string name="page_id_info_text">The buyer also takes a photo holding an AA battery (50.5 mm) or a 30 cm ruler (300 mm) and uploads it. They see the seller\'s clothing on their own body. The AI detects the buyer\'s body measurements based on the battery/ruler size, and based on the clothing size, puts the clothing on the buyer. So the buyer can see the real size of the clothing on their body.</string>
+    <string name="page_id_info_title">Why follow @wearai first?</string>
+    <string name="page_id_info_text">Your Page ID is printed at the bottom of every photo the buyer receives, next to the WearAI mark. Buyers post those photos on Instagram and send them to friends, so your handle travels with the picture — free advertising for your page.\n\nThe field unlocks only after you follow @wearai. A visible follower count is what makes WearAI look like an established business to the next buyer who opens your link, which is what convinces them to try a photo on.\n\nTap Follow, then tap &quot;I followed&quot; to unlock. You can change or clear your handle at any time afterwards.</string>
     <string name="seller_dashboard_title">SELLER DASHBOARD</string>
     <string name="available_credits">Available Credits: %1$d</string>
     <string name="refresh_sync">Refresh Sync</string>

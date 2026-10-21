@@ -10,4 +10,9 @@ object AppConfig {
     // Must stay on the same host as RetrofitClient.BASE_URL, because the link page
     // posts back to /api/claim-code on its own origin.
     const val REFERRAL_LINK_BASE = "https://wearai-app.vercel.app/r?pk="
+
+    // The brand account a seller has to follow before their own handle can be
+    // printed on buyer photos. One place to change it if the handle moves.
+    const val WEARAI_INSTAGRAM_HANDLE = "wearai"
+    const val WEARAI_INSTAGRAM_URL = "https://instagram.com/$WEARAI_INSTAGRAM_HANDLE"
 }
