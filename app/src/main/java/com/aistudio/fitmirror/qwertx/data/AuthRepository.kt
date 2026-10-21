@@ -88,11 +88,6 @@ class AuthRepository {
                 val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
                 val uid = user?.uid ?: ""
 
-                firestore.collection("sellers").document(trimmedEmail).set(mapOf(
-                    "email" to trimmedEmail, "name" to (name ?: "User"), "credits" to 100, "totalCodes" to 0,
-                    "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-                )).await()
-
                 firestore.collection("users").document(uid).set(mapOf(
                     "uid" to uid, "name" to (name ?: ""), "email" to trimmedEmail, "phoneNumber" to (user?.phoneNumber ?: ""),
                     "freeUsesRemaining" to 3, "isSubscribed" to false,

@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aistudio.fitmirror.qwertx.data.AppConfig
+import com.aistudio.fitmirror.qwertx.data.api.AdminCreditsRequest
 import com.aistudio.fitmirror.qwertx.data.api.PaymentRequest
 import com.aistudio.fitmirror.qwertx.data.api.RetrofitClient
 import com.google.firebase.firestore.FirebaseFirestore
@@ -68,21 +69,17 @@ class PaymentViewModel : ViewModel() {
                     val user = FirebaseAuth.getInstance().currentUser
                         ?: throw IllegalStateException("Sign in as an admin to use this option.")
                     val uid = user.uid
-                    val creditsToAdd = AdminHelper.getExpectedCreditsForPack(packId)
-                    val sellerRef = FirebaseFirestore.getInstance().collection("sellers").document(uid)
-                    FirebaseFirestore.getInstance().runTransaction { transaction ->
-                        val snapshot = transaction.get(sellerRef)
-                        val updatedCredits = (snapshot.getLong("credits") ?: 0L) + creditsToAdd
-                        if (snapshot.exists()) {
-                            transaction.update(sellerRef, "credits", updatedCredits)
-                        } else {
-                            transaction.set(sellerRef, mapOf(
-                                "uid" to uid,
-                                "email" to (user.email ?: ""),
-                                "credits" to updatedCredits
-                            ))
-                        }
-                    }.await()
+                    // Goes through the API: Firestore rules refuse a client-side
+                    // credit increase, which is what this transaction used to do.
+                    val token = user.getIdToken(false).await().token
+                        ?: throw IllegalStateException("Could not verify your account.")
+                    val response = RetrofitClient.paymentApi.adminAddTestCredits(
+                        "Bearer $token",
+                        AdminCreditsRequest(pack_id = packId)
+                    )
+                    if (!response.isSuccessful || response.body()?.success != true) {
+                        throw IllegalStateException(response.body()?.error ?: "Could not add admin credits.")
+                    }
 
                     _sellerPublicKey.value = SellerProvisioning.ensurePublicKey(uid, null)
                     _flowState.value = PaymentFlowState.Success

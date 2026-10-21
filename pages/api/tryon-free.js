@@ -58,7 +58,7 @@ module.exports = async (req, res) => {
     const rawCloth = body.clothingPhotosBase64 ? body.clothingPhotosBase64[0] : (body.clothingImage || body.cloth);
 
     if (!rawPerson || !rawCloth) {
-      return res.status(200).json({ success: false, error: 'تصاویر ارسال نشدند.' });
+      return res.status(200).json({ success: false, error: 'The person and garment photos are missing.' });
     }
 
     const authHeaders = process.env.HF_TOKEN
@@ -100,7 +100,7 @@ module.exports = async (req, res) => {
     if (!callRes.ok || !callData.event_id) {
       return res.status(200).json({
         success: false,
-        error: `Space: درخواست پذیرفته نشد (${callRes.status}).`
+        error: `Try-on service rejected the request (${callRes.status}).`
       });
     }
 
@@ -112,7 +112,7 @@ module.exports = async (req, res) => {
 
     for (let i = 0; i < POLL_MAX; i++) {
       if (remaining() < 14000) {
-        return res.status(200).json({ success: false, error: 'زمان پردازش به پایان رسید. دوباره تلاش کنید.' });
+        return res.status(200).json({ success: false, error: 'Processing timed out. Try again.' });
       }
 
       let text = '';
@@ -128,14 +128,14 @@ module.exports = async (req, res) => {
       const parsed = parseSse(text);
       if (parsed.event === 'complete') { outputs = parsed.data; break; }
       if (parsed.event === 'error') {
-        return res.status(200).json({ success: false, error: 'Space: پردازش ناموفق بود.' });
+        return res.status(200).json({ success: false, error: 'The try-on service could not process this pair of photos.' });
       }
 
       await sleep(POLL_INTERVAL_MS);
     }
 
     if (!Array.isArray(outputs) || !outputs.length || !outputs[0] || !outputs[0].url) {
-      return res.status(200).json({ success: false, error: 'Space شلوغ است. کمی بعد دوباره تلاش کنید.' });
+      return res.status(200).json({ success: false, error: 'The try-on service is busy. Try again in a moment.' });
     }
 
     // Step 4 — pull the result down and hand it back as base64, same as the
@@ -143,7 +143,7 @@ module.exports = async (req, res) => {
     const resultUrl = outputs[0].url;
     const imgRes = await fetchT(resultUrl, {}, UPLOAD_TIMEOUT_MS);
     if (!imgRes.ok) {
-      return res.status(200).json({ success: false, error: 'دانلود تصویر نتیجه ناموفق بود.' });
+      return res.status(200).json({ success: false, error: 'Could not download the generated image.' });
     }
     const imageBase64 = Buffer.from(await imgRes.arrayBuffer()).toString('base64');
 

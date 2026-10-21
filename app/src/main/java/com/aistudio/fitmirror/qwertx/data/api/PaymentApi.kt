@@ -63,7 +63,15 @@ interface PaymentApi {
 
     @POST("/api/seller-social")
     suspend fun saveSellerSocial(@Header("Authorization") authorization: String, @Body request: SellerSocialRequest): Response<SellerSocialResponse>
+
+    // Admin-only test top-up. Goes through the API because Firestore rules no
+    // longer let a client raise its own `credits`.
+    @POST("/api/admin-add-test-credits")
+    suspend fun adminAddTestCredits(@Header("Authorization") authorization: String, @Body request: AdminCreditsRequest): Response<AdminCreditsResponse>
 }
+
+data class AdminCreditsRequest(val pack_id: String = "")
+data class AdminCreditsResponse(val success: Boolean? = null, val credits: Int? = null, val error: String? = null)
 
 data class SellerFollowRequest(val followed: Boolean = true)
 data class SellerFollowResponse(val success: Boolean? = null, val followedWearAi: Boolean? = null, val error: String? = null)

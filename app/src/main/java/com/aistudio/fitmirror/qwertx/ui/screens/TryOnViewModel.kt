@@ -35,6 +35,7 @@ import com.aistudio.fitmirror.qwertx.data.repository.PaymentRepository
 import com.aistudio.fitmirror.qwertx.data.repository.SubscriptionRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.aistudio.fitmirror.qwertx.data.api.RetrofitClient
+import com.aistudio.fitmirror.qwertx.data.api.AdminCreditsRequest
 import com.aistudio.fitmirror.qwertx.data.api.SellerFollowRequest
 import com.aistudio.fitmirror.qwertx.data.api.SellerSocialRequest
 import com.google.firebase.firestore.FieldValue
@@ -273,60 +274,40 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // فقط برای تست ادمین - بدون پرداخت کردیت می‌دهد
+    /**
+     * Admin-only test top-up.
+     *
+     * This used to run a Firestore transaction that raised  from the
+     * client, which meant anyone could patch the app and mint credits. Firestore
+     * rules now refuse that, so the call goes through the admin endpoint, which
+     * checks the uid against its own allowlist.
+     */
     fun adminAddCreditsForTesting(packId: String, onComplete: (Boolean) -> Unit) {
         val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
-            onComplete(false)
-            return
-        }
-        val creditsToAdd = AdminHelper.getExpectedCreditsForPack(packId)
-
-        // 1. Update local SellerProfile and SharedPreferences immediately
-        val currentProfile = _sellerProfile.value
-        val currentCredits = (currentProfile?.credits ?: 0).let { if (it > 0) it else 0 }
-        val updatedProfile = (currentProfile ?: SellerProfile(uid = user.uid, email = user.email ?: "")).copy(
-            uid = user.uid,
-            email = user.email ?: "",
-            credits = currentCredits + creditsToAdd
-        )
-        sellerRepository.saveSellerProfile(updatedProfile)
-        _sellerProfile.value = updatedProfile
-
-        // 2. Also sync to Firestore asynchronously
-        val sellerRef = FirebaseFirestore.getInstance().collection("sellers").document(user.uid)
-        FirebaseFirestore.getInstance().runTransaction { transaction ->
-            val snapshot = transaction.get(sellerRef)
-            val updatedCredits = (snapshot.getLong("credits") ?: 0L) + creditsToAdd
-            if (snapshot.exists()) {
-                transaction.update(sellerRef, "credits", updatedCredits)
-            } else {
-                transaction.set(sellerRef, mapOf(
-                    "uid" to user.uid,
-                    "email" to (user.email ?: ""),
-                    "credits" to updatedCredits
-                ))
-            }
-        }.addOnCompleteListener { task ->
-            onComplete(task.isSuccessful)
-
-            // Admin grants bypass checkout entirely, so this account would never
-            // receive a pk_live_ key and its referral link card would stay empty.
-            // Mint one in the background; ensurePublicKey never rotates an
-            // existing key, so a shared link cannot break.
-            viewModelScope.launch {
-                try {
-                    if (_sellerProfile.value?.publicKey.isNullOrBlank()) {
-                        val key = SellerProvisioning.ensurePublicKey(user.uid)
-                        if (!key.isNullOrBlank()) {
-                            sellerRepository.cacheSellerPublicKey(user.uid, key)
-                            _sellerProfile.value = _sellerProfile.value?.copy(publicKey = key)
-                        }
+        if (user == null) { onComplete(false); return }
+        viewModelScope.launch {
+            val ok = try {
+                val token = user.getIdToken(false).await().token
+                if (token.isNullOrBlank()) {
+                    false
+                } else {
+                    val response = RetrofitClient.paymentApi.adminAddTestCredits(
+                        "Bearer $token",
+                        AdminCreditsRequest(pack_id = packId)
+                    )
+                    if (response.isSuccessful && response.body()?.success == true) {
+                        loadSellerProfile()
+                        true
+                    } else {
+                        _referralMessage.value = response.body()?.error ?: "Could not add test credits."
+                        false
                     }
-                } catch (e: Exception) {
-                    e.printStackTrace()
                 }
+            } catch (e: Exception) {
+                _referralMessage.value = e.localizedMessage ?: "Could not add test credits."
+                false
             }
+            onComplete(ok)
         }
     }
 
