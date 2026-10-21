@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
@@ -545,6 +546,13 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                     }
+                    // A buyer who arrived through a seller's link should get that
+                    // seller's handle on the result, not just buyers who opened a
+                    // product deep-link. Without this the watermark silently
+                    // disappears for the normal "upload your photo + garment" flow.
+                    if (sellerPageIdForWatermark.isNullOrBlank()) {
+                        sellerPageIdForWatermark = resolveSellerPageIdFromLink()
+                    }
                     _resultImageBase64.value = applyWatermark(result, sellerPageIdForWatermark)
                     _uiState.value = TryOnUiState.Success
                     onNavigateToResult()
@@ -564,6 +572,25 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
         Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /**
+     * The seller this buyer belongs to, by way of `users/{uid}.seller_id`, which
+     * the redemption path writes. Returns the seller's page id, falling back to
+     * their social handle, or null when the buyer is not attached to a seller.
+     */
+    private suspend fun resolveSellerPageIdFromLink(): String? {
+        return try {
+            val uid = auth.currentUser?.uid ?: return null
+            val userSnap = FirebaseFirestore.getInstance().collection("users").document(uid).get().await()
+            val sellerId = userSnap.getString("seller_id")
+            if (sellerId.isNullOrBlank()) return null
+            val sellerProf = sellerRepository.getSellerProfile(sellerId, "")
+            val pageId = sellerProf.instagramPageId.ifBlank { sellerProf.socialHandle }
+            pageId.ifBlank { null }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun applyWatermark(base64: String, pageId: String?): String {

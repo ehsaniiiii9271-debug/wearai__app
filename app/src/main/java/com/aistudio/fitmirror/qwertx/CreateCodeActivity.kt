@@ -39,7 +39,7 @@ class CreateCodeActivity : AppCompatActivity() {
         btnConfirm.setOnClickListener {
             val codeValue = editCode.text.toString().trim()
             if (codeValue.isEmpty()) {
-                Toast.makeText(this, "لطفا کد را وارد کنید", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Enter a code first", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
 
@@ -75,8 +75,8 @@ class CreateCodeActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     btnConfirm.isEnabled = true
                     if (response.isSuccessful) {
-                        Log.d("WearAI", "کد ساخته شد")
-                        Toast.makeText(this@CreateCodeActivity, "کد ساخته شد", Toast.LENGTH_LONG).show()
+                        Log.d("WearAI", "Code created")
+                        Toast.makeText(this@CreateCodeActivity, "Code created", Toast.LENGTH_LONG).show()
                         val mainIntent = Intent(this@CreateCodeActivity, MainActivity::class.java).apply {
                             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                         }
@@ -84,14 +84,14 @@ class CreateCodeActivity : AppCompatActivity() {
                         finish()
                     } else {
                         Log.e("WearAI", "Failed to create code: ${response.code} - $responseBody")
-                        Toast.makeText(this@CreateCodeActivity, "خطا در ساخت کد: ${response.code}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@CreateCodeActivity, "Could not create the code: ${response.code}", Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     btnConfirm.isEnabled = true
                     Log.e("WearAI", "Exception creating code", e)
-                    Toast.makeText(this@CreateCodeActivity, "خطا: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@CreateCodeActivity, "Error: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                 }
             }
         }

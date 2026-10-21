@@ -80,7 +80,6 @@ import com.aistudio.fitmirror.qwertx.ui.theme.ErrorRed
 import com.aistudio.fitmirror.qwertx.ui.theme.SuccessGreen
 import com.aistudio.fitmirror.qwertx.R
 import com.aistudio.fitmirror.qwertx.data.AppConfig
-import com.aistudio.fitmirror.qwertx.data.GeminiMeasurementService
 import com.aistudio.fitmirror.qwertx.data.ImageStorageRepository
 import com.aistudio.fitmirror.qwertx.data.ReferralCode
 import com.aistudio.fitmirror.qwertx.data.api.MatchCustomersRequest
@@ -385,7 +384,6 @@ private fun MyCustomersCampaignTab() {
     val scope = rememberCoroutineScope()
     var selectedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var promotionText by remember { mutableStateOf("") }
-    var useRuler by remember { mutableStateOf(false) }
     var isSending by remember { mutableStateOf(false) }
     var campaignSent by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -452,15 +450,6 @@ private fun MyCustomersCampaignTab() {
                         modifier = Modifier.fillMaxWidth().height(190.dp)
                     )
                 }
-                Text("Measurement reference", fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = !useRuler, onClick = { useRuler = false }, enabled = !isSending)
-                    Text("AA battery (50.5 mm)", modifier = Modifier.clickable(enabled = !isSending) { useRuler = false })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = useRuler, onClick = { useRuler = true }, enabled = !isSending)
-                    Text("30 cm ruler", modifier = Modifier.clickable(enabled = !isSending) { useRuler = true })
-                }
                 OutlinedTextField(
                     value = promotionText,
                     onValueChange = { promotionText = it.take(2000) },
@@ -481,53 +470,33 @@ private fun MyCustomersCampaignTab() {
                         }
                         scope.launch {
                             isSending = true
-                            statusMessage = "Analyzing garment measurements..."
                             try {
-                                val bitmap = withContext(Dispatchers.IO) {
-                                    context.contentResolver.openInputStream(photoUri)?.use { BitmapFactory.decodeStream(it) }
-                                } ?: throw IllegalStateException("Could not read the selected photo.")
-                                val referenceType = if (useRuler) "ruler_30cm" else "battery_aa"
-                                val measurements = GeminiMeasurementService(context)
-                                    .analyzeGarmentImageForMeasurements(bitmap, referenceType)
-                                    .getOrThrow()
                                 val user = FirebaseAuth.getInstance().currentUser
                                     ?: throw IllegalStateException("Sign in as a seller to send campaigns.")
                                 val token = user.getIdToken(false).await().token
                                     ?: throw IllegalStateException("Could not verify seller account.")
 
-                                statusMessage = "Uploading garment photo..."
+                                statusMessage = "Uploading photo..."
                                 val photoUrl = ImageStorageRepository().uploadSellerProductPhoto(user.uid, photoUri)
                                     ?: throw IllegalStateException("Could not upload the garment photo.")
 
-                                statusMessage = "Preparing your audience..."
-                                val matchResponse = RetrofitClient.paymentApi.matchCustomers(
-                                    "Bearer $token",
-                                    MatchCustomersRequest(
-                                        garment_size = mapOf("chest" to measurements.chest, "waist" to measurements.waist),
-                                        photo_url = photoUrl
-                                    )
-                                )
-                                val matchBody = matchResponse.body()
-                                if (!matchResponse.isSuccessful || matchBody?.success != true || matchBody.garmentId.isNullOrBlank()) {
-                                    throw IllegalStateException(matchBody?.error ?: "Could not find matching customers.")
-                                }
-                                val matchedCount = matchBody.matchCount ?: 0
-                                if (matchedCount == 0) {
-                                    statusMessage = "No customers yet. Share your referral link first."
-                                    return@launch
-                                }
-
+                                // No measurement step. The garment comes in several
+                                // sizes anyway, so sizing it off one photo told the
+                                // seller nothing they did not already know and cost
+                                // a Gemini call that is not configured. The photo and
+                                // the message go to every customer; they pick their
+                                // size on the site.
                                 statusMessage = "Sending email campaign..."
                                 val sendResponse = RetrofitClient.paymentApi.sendCampaign(
                                     "Bearer $token",
-                                    SendCampaignRequest(garment_id = matchBody.garmentId, promo_text = promo)
+                                    SendCampaignRequest(photo_url = photoUrl, promo_text = promo)
                                 )
                                 val sendBody = sendResponse.body()
                                 if (!sendResponse.isSuccessful || sendBody?.success != true) {
                                     throw IllegalStateException(sendBody?.error ?: "Could not send email campaign.")
                                 }
                                 campaignSent = true
-                                statusMessage = "Campaign sent to ${sendBody.sentCount ?: matchedCount} customers."
+                                statusMessage = "Campaign sent to ${sendBody.sentCount ?: 0} customers."
                             } catch (error: Exception) {
                                 statusMessage = error.localizedMessage ?: "Could not send email campaign."
                             } finally {
@@ -542,9 +511,9 @@ private fun MyCustomersCampaignTab() {
                 ) {
                     Text(
                         when {
-                            isSending -> "Processing..."
+                            isSending -> "Sending..."
                             campaignSent -> "Campaign Sent"
-                            else -> "Analyze & Send Campaign"
+                            else -> "Send Campaign"
                         },
                         fontWeight = FontWeight.Bold
                     )

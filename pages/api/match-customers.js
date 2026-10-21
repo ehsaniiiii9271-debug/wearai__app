@@ -50,9 +50,11 @@ module.exports = async (req, res) => {
 
         const garmentSize = req.body?.garment_size || {};
         const dimensions = measuredDimensions(garmentSize);
-        if (dimensions.length === 0) {
-            return res.status(400).json({ error: 'At least one garment measurement is required' });
-        }
+        // Measurements are optional. The seller uploads a photo and writes a
+        // message; the buyer checks the other sizes on the site. Requiring a
+        // measurement meant every campaign first ran the photo through Gemini,
+        // which is slow, costs a call, and fails outright when GEMINI_API_KEY is
+        // missing -- for a field that is only printed in the email as context.
         for (const [key, value] of dimensions) {
             if (value < 20 || value > 300) {
                 return res.status(400).json({ error: `Invalid garment ${key} measurement` });

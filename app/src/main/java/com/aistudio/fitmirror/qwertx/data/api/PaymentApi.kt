@@ -155,7 +155,13 @@ data class BuyerMeasurementsResponse(val success: Boolean? = null, val stored: B
 
 data class SellerProvisionRequest(val public_key: String, val order_id: String? = null)
 data class SellerProvisionResponse(val success: Boolean? = null, val sellerId: String? = null, val codesAdded: Int? = null, val publicKey: String? = null, val error: String? = null)
-data class MatchCustomersRequest(val garment_size: Map<String, Double>, val photo_url: String? = null)
+data class MatchCustomersRequest(val garment_size: Map<String, Double>? = null, val photo_url: String? = null)
 data class MatchCustomersResponse(val success: Boolean? = null, val garmentId: String? = null, val matchCount: Int? = null, val error: String? = null)
-data class SendCampaignRequest(val garment_id: String, val promo_text: String = "")
+data class SendCampaignRequest(
+    val garment_id: String = "",
+    // Set when the app skips the measurement step and sends the uploaded photo
+    // straight through. garment_id is kept for older builds still in the wild.
+    val photo_url: String? = null,
+    val promo_text: String = ""
+)
 data class SendCampaignResponse(val success: Boolean? = null, val sentCount: Int? = null, val error: String? = null)

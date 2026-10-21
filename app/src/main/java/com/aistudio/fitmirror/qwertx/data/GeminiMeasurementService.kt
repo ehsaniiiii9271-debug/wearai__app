@@ -85,7 +85,7 @@ class GeminiMeasurementService(private val context: Context) {
     private suspend fun analyzeWithPrompt(bitmap: Bitmap, promptText: String): Result<MeasurementResult> = withContext(Dispatchers.IO) {
         try {
             if (apiKey.isEmpty()) {
-                return@withContext Result.failure(Exception("کلید API جمنای تنظیم نشده است. لطفاً GEMINI_API_KEY را در local.properties اضافه کنید."))
+                return@withContext Result.failure(Exception("Gemini API key is not configured. Add GEMINI_API_KEY to local.properties."))
             }
 
             val base64Image = bitmapToBase64(bitmap)
@@ -103,11 +103,11 @@ class GeminiMeasurementService(private val context: Context) {
             val responseBody = response.body?.string()
 
             if (!response.isSuccessful || responseBody.isNullOrEmpty()) {
-                return@withContext Result.failure(Exception("خطا در ارتباط با سرور گوگل: ${response.code} - ${response.message}"))
+                return@withContext Result.failure(Exception("Could not reach the Gemini server: ${response.code} - ${response.message}"))
             }
 
             val textResponse = extractTextFromGeminiResponse(responseBody)
-                ?: return@withContext Result.failure(Exception("پاسخ خالی یا نامعتبر از هوش مصنوعی دریافت شد."))
+                ?: return@withContext Result.failure(Exception("Gemini returned an empty or invalid response."))
 
             val result = parseAiResponse(textResponse)
             Result.success(result)
@@ -261,7 +261,7 @@ class GeminiMeasurementService(private val context: Context) {
                 note = jsonObject.optString("note", "")
             )
         } catch (e: Exception) {
-            throw Exception("خطا در پردازش پاسخ AI. پاسخ خام: $jsonCleaned")
+            throw Exception("Could not parse the AI response. Raw reply: $jsonCleaned")
         }
     }
 }

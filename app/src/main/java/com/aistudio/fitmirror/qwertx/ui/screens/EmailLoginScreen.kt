@@ -477,7 +477,7 @@ fun EmailLoginScreen(
         AlertDialog(
             onDismissRequest = { showActivationDialog = false },
             title = { Text("Code activated") },
-            text = { Text("کد شما از $activationSellerName فعال شد! OK رو بزن") },
+            text = { Text("Your code from $activationSellerName is active. Tap OK to continue.") },
             confirmButton = {
                 TextButton(onClick = { showActivationDialog = false }) { Text("OK") }
             }

@@ -58,8 +58,11 @@ module.exports = async (req, res) => {
         const db = admin.firestore();
 
         const garmentId = String(req.body?.garment_id || '').trim();
+        // The app no longer measures the garment, so it posts the photo straight
+        // through. garment_id stays supported for builds already installed.
+        const directPhotoUrl = String(req.body?.photo_url || '').trim();
         const promoText = String(req.body?.promo_text || '').trim();
-        if (!garmentId) return res.status(400).json({ error: 'garment_id is required' });
+        if (!garmentId && !directPhotoUrl) return res.status(400).json({ error: 'garment_id or photo_url is required' });
         if (promoText.length > 2000) {
             return res.status(400).json({ error: 'promo_text must be 2000 characters or fewer' });
         }
@@ -68,13 +71,18 @@ module.exports = async (req, res) => {
         if (!sellerSnap.exists) return res.status(404).json({ error: 'Seller is not provisioned' });
         const seller = sellerSnap.data() || {};
 
-        const garmentSnap = await db
-            .collection('sellers').doc(user.uid)
-            .collection('garments').doc(garmentId).get();
-        if (!garmentSnap.exists) return res.status(404).json({ error: 'Garment not found' });
-        const garment = garmentSnap.data() || {};
+        let garment = {};
+        let photoUrl = directPhotoUrl;
 
-        const photoUrl = String(garment.photoUrl || '');
+        if (garmentId) {
+            const garmentSnap = await db
+                .collection('sellers').doc(user.uid)
+                .collection('garments').doc(garmentId).get();
+            if (!garmentSnap.exists) return res.status(404).json({ error: 'Garment not found' });
+            garment = garmentSnap.data() || {};
+            photoUrl = String(garment.photoUrl || '');
+        }
+
         if (!/^https:\/\//i.test(photoUrl)) {
             return res.status(400).json({ error: 'Garment photo is missing or invalid' });
         }
