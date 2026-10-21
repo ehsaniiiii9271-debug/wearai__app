@@ -326,11 +326,15 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
                 val countToGenerate = minOf(profile.credits, 30)
                 val result = referralRepository.generateCodes(user.uid, countToGenerate)
                 if (result.isSuccess) {
-                    val codes = result.getOrNull().orEmpty()
-                    // The API already deducts the credit transactionally. Read
-                    // its updated balance rather than writing a potentially stale
-                    // profile over concurrent 10-code link-pool deductions.
-                    _sellerProfile.value = sellerRepository.getSellerProfile(user.uid, user.email ?: "")
+                    val batch = result.getOrNull()
+                    val codes = batch?.codes.orEmpty()
+                    // Trust the balance the server wrote in the same transaction.
+                    // Re-reading right after the deduction could return a cached
+                    // document and leave the counter showing the old number.
+                    batch?.credits?.let { remaining ->
+                        _sellerProfile.value = _sellerProfile.value?.copy(credits = remaining)
+                        prefs.edit().putInt("credits_${user.uid}", remaining).apply()
+                    }
                     _referralMessage.value = getApplication<Application>().getString(
                         R.string.referral_codes_batch_generated,
                         codes.size

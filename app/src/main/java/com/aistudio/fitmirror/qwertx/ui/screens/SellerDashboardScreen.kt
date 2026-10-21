@@ -45,6 +45,7 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -316,6 +317,14 @@ fun SellerDashboardScreen(
                 Text(stringResource(R.string.save_id_bottom), fontSize = 12.sp)
             }
 
+            // Separates the profile block (page ID, follow gate) from the code
+            // tools below, which act on credits rather than on the seller's identity.
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(
+                modifier = Modifier.fillMaxWidth(),
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+            )
             Spacer(modifier = Modifier.height(16.dp))
 
             val canGenerate = credits > 0

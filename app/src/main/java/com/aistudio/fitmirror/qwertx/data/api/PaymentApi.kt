@@ -115,6 +115,8 @@ data class GenerateCodesResponse(
     val success: Boolean? = null,
     val codes: List<String>? = null,
     val count: Int? = null,
+    // Balance after the deduction, written in the same transaction server-side.
+    val credits: Int? = null,
     val error: String? = null
 )
 

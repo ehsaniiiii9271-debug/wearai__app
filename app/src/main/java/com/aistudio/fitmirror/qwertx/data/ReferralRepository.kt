@@ -17,7 +17,9 @@ data class ReferralCode(
 
 class ReferralRepository {
 
-    suspend fun generateCodes(creatorUid: String, count: Int = 30): Result<List<String>> {
+    data class GeneratedBatch(val codes: List<String>, val credits: Int?)
+
+    suspend fun generateCodes(creatorUid: String, count: Int = 30): Result<GeneratedBatch> {
         return try {
             val user = FirebaseAuth.getInstance().currentUser
                 ?: return Result.failure(Exception("Sign in as a seller to generate codes."))
@@ -30,7 +32,9 @@ class ReferralRepository {
             )
             val body = resp.body()
             val codes = body?.codes.orEmpty()
-            if (resp.isSuccessful && body?.success == true && codes.isNotEmpty()) Result.success(codes)
+            if (resp.isSuccessful && body?.success == true && codes.isNotEmpty()) {
+                Result.success(GeneratedBatch(codes, body.credits))
+            }
             else Result.failure(Exception(body?.error ?: resp.errorBody()?.string() ?: "Failed to generate codes."))
         } catch (e: Exception) {
             Result.failure(e)

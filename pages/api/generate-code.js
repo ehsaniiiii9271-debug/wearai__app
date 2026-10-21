@@ -43,6 +43,7 @@ module.exports = async (req, res) => {
         const db = admin.firestore();
         const sellerRef = db.collection('sellers').doc(user.uid);
         let generatedCodes = [];
+        let creditsAfter = null;
 
         await db.runTransaction(async (transaction) => {
             const sellerSnapshot = await transaction.get(sellerRef);
@@ -94,11 +95,20 @@ module.exports = async (req, res) => {
                 });
             }
 
-            transaction.update(sellerRef, { credits: credits - countToGenerate });
+            creditsAfter = credits - countToGenerate;
+            transaction.update(sellerRef, { credits: creditsAfter });
             generatedCodes = selectedCodes;
         });
 
-        return res.status(200).json({ success: true, codes: generatedCodes, count: generatedCodes.length });
+        // `credits` is the balance written inside the transaction. Returning it lets
+        // the app show the truth instead of re-reading and possibly getting a
+        // cached document.
+        return res.status(200).json({
+            success: true,
+            codes: generatedCodes,
+            count: generatedCodes.length,
+            credits: generatedCodes.length > 0 ? Math.max(0, creditsAfter) : undefined
+        });
     } catch (error) {
         if (error.message === 'INSUFFICIENT_CREDITS') {
             return res.status(409).json({ success: false, error: 'No credits available.' });
