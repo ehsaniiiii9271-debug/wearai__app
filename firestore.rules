@@ -1,0 +1,86 @@
+rules_version = '2';
+
+// Firestore rules for WearAI.
+//
+// Before this file existed the database was wide open to any signed-in user:
+// a fresh account could read every seller's unused codes, read and write every
+// user document, and write `credits` on its own seller document -- then call
+// /api/generate-code and mint real codes with credits it had just invented.
+// Verified against production on 2026-10-21.
+//
+// The rule of thumb here: money and identity are server-only. The client may
+// read and edit its own profile, nothing else.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Buyers and sellers both live here. Own document only.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Codes are minted, listed and redeemed exclusively through /api/*, which
+    // uses the Admin SDK and bypasses these rules. A client never needs to read
+    // this collection -- and letting it read meant anyone could harvest every
+    // unused code in the system.
+    match /referral_codes/{code} {
+      allow read, write: if false;
+    }
+
+    // Orders are created and settled server-side (ipn.js).
+    match /orders/{orderId} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    // The seller document decides credits and the handle printed on buyer
+    // photos, so the client may touch it only in ways that cannot move money or
+    // branding:
+    //   - create: a bare profile, never with credits
+    //   - update: credits, followedWearAi, socialHandle and instagramPageId must
+    //     be unchanged. Credits move via ipn.js; the handle and the follow flag
+    //     move via /api/seller-social and /api/seller-follow.
+    match /sellers/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && (!('credits' in request.resource.data) || request.resource.data.credits == 0);
+
+      // A partial update carries only the fields it writes in
+      // `request.resource.data`, so every money/branding check is guarded by
+      // "was this field even sent?". Comparing unconditionally made every
+      // partial update fail: credits read as 0 in the request while the stored
+      // document held 5.
+      allow update: if request.auth != null
+        && request.auth.uid == uid
+        && (!('credits' in request.resource.data)
+            || request.resource.data.credits == resource.data.get('credits', 0))
+        && (!('followedWearAi' in request.resource.data)
+            || request.resource.data.followedWearAi == resource.data.get('followedWearAi', false))
+        && (
+          // Already unlocked: the handle may move (the API is the usual path).
+          resource.data.get('followedWearAi', false) == true
+          // Not unlocked: the handle must not change at all.
+          || (
+            (!('socialHandle' in request.resource.data)
+              || request.resource.data.socialHandle == resource.data.get('socialHandle', ''))
+            && (!('instagramPageId' in request.resource.data)
+              || request.resource.data.instagramPageId == resource.data.get('instagramPageId', ''))
+          )
+        );
+
+      allow delete: if false;
+
+      // customers/, garments/ and anything else underneath a seller is written by
+      // the API only.
+      match /{document=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // Anything not named above is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
