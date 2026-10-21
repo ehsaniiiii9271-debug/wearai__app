@@ -13,6 +13,6 @@ object AppConfig {
 
     // The brand account a seller has to follow before their own handle can be
     // printed on buyer photos. One place to change it if the handle moves.
-    const val WEARAI_INSTAGRAM_HANDLE = "wearai"
+    const val WEARAI_INSTAGRAM_HANDLE = "wearai__"
     const val WEARAI_INSTAGRAM_URL = "https://instagram.com/$WEARAI_INSTAGRAM_HANDLE"
 }
