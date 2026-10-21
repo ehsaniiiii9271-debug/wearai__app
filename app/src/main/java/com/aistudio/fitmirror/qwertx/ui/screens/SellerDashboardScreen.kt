@@ -232,16 +232,9 @@ fun SellerDashboardScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                "Your handle is printed on every photo the buyer receives. When they share that photo, your page travels with it — free advertising. Following @${AppConfig.WEARAI_INSTAGRAM_HANDLE} is what unlocks the field: a public follower count is what makes WearAI look like a real business to the next buyer.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
+            // The rationale lives in the (i) dialog next to the field, not as a
+            // paragraph here: it pushed the Follow button and the code list down
+            // the screen, and the seller only needs it once.
             if (!followsWearAi) {
                 OutlinedButton(
                     onClick = {
