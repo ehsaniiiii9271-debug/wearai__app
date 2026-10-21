@@ -118,6 +118,7 @@ fun SellerDashboardScreen(
     // self-declared gate: the field stays locked until the seller confirms.
     var followsWearAi by remember { mutableStateOf(prefs.getBoolean("seller_follows_wearai", false)) }
     var selectedDashboardTab by remember { mutableStateOf(0) }
+    val socialScope = rememberCoroutineScope()
 
     val platforms = listOf(
         "Instagram", "YouTube", "TikTok", "Telegram",
@@ -252,8 +253,19 @@ fun SellerDashboardScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Button(
                     onClick = {
-                        prefs.edit().putBoolean("seller_follows_wearai", true).apply()
-                        followsWearAi = true
+                        socialScope.launch {
+                            val result = viewModel.markWearAiFollowed()
+                            if (result.isSuccess) {
+                                prefs.edit().putBoolean("seller_follows_wearai", true).apply()
+                                followsWearAi = true
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    result.exceptionOrNull()?.localizedMessage ?: "Could not record the follow.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -280,9 +292,22 @@ fun SellerDashboardScreen(
 
             Button(
                 onClick = {
-                    prefs.edit().putString("seller_page_id", pageId.trim()).apply()
-                    viewModel.saveSellerSocial(selectedPlatform, pageId.trim())
-                    Toast.makeText(context, "Saved: $selectedPlatform @${pageId.trim()}", Toast.LENGTH_SHORT).show()
+                    socialScope.launch {
+                        val handle = pageId.trim()
+                        val result = viewModel.saveSellerSocial(selectedPlatform, handle)
+                        if (result.isSuccess) {
+                            prefs.edit().putString("seller_page_id", handle).apply()
+                            Toast.makeText(context, "Saved: $selectedPlatform @$handle", Toast.LENGTH_SHORT).show()
+                        } else {
+                            // The server refuses this when the follow flag is not set,
+                            // so the message is the real reason, not a guess.
+                            Toast.makeText(
+                                context,
+                                result.exceptionOrNull()?.localizedMessage ?: "Could not save your page ID.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
                 },
                 enabled = followsWearAi,
                 modifier = Modifier.fillMaxWidth(),

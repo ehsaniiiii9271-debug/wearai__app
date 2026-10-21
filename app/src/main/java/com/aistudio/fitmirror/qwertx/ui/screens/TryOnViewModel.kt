@@ -34,6 +34,9 @@ import com.aistudio.fitmirror.qwertx.data.UserRepository
 import com.aistudio.fitmirror.qwertx.data.repository.PaymentRepository
 import com.aistudio.fitmirror.qwertx.data.repository.SubscriptionRepository
 import com.google.firebase.auth.FirebaseAuth
+import com.aistudio.fitmirror.qwertx.data.api.RetrofitClient
+import com.aistudio.fitmirror.qwertx.data.api.SellerFollowRequest
+import com.aistudio.fitmirror.qwertx.data.api.SellerSocialRequest
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -130,7 +133,8 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
     private val _instagramPageId = MutableStateFlow<String?>(null)
     val instagramPageId: StateFlow<String?> = _instagramPageId
 
-    private val _darkThemeEnabled = MutableStateFlow(false)
+    // Dark is the product look; light is the opt-out. See the prefs default below.
+    private val _darkThemeEnabled = MutableStateFlow(true)
     val darkThemeEnabled: StateFlow<Boolean> = _darkThemeEnabled
 
     var sellerPageIdForWatermark: String? = null
@@ -211,7 +215,7 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             android.util.Log.w("TryOnViewModel", "Firebase not initialized, skipping user profile load")
         }
-        _darkThemeEnabled.value = prefs.getBoolean("dark_theme", false)
+        _darkThemeEnabled.value = prefs.getBoolean("dark_theme", true)
     }
 
     fun signOut() { auth.signOut() }
@@ -691,14 +695,51 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { userRepository.updateInstagramPageId(uid, pageId); _instagramPageId.value = pageId }
     }
 
-    fun saveSellerSocial(platform: String, handle: String) {
-        val user = auth.currentUser ?: return
-        viewModelScope.launch {
-            try {
-                FirebaseFirestore.getInstance().collection("sellers").document(user.uid)
-                    .set(mapOf("uid" to user.uid, "email" to (user.email ?: ""), "socialPlatform" to platform, "socialHandle" to handle, "instagramPageId" to handle), SetOptions.merge())
-                    .addOnCompleteListener { loadSellerProfile() }
-            } catch (e: Exception) { e.printStackTrace() }
+    /**
+     * Saving the handle goes through the API, not straight to Firestore.
+     *
+     * The previous version wrote `sellers/{uid}` with the Firebase SDK, which
+     * made the follow-gate decorative: the field was disabled in the UI but the
+     * client still had write access, so a patched build could set socialHandle
+     * without ever tapping Follow. The server now refuses the write unless
+     * `followedWearAi` is set on the seller document.
+     */
+    suspend fun saveSellerSocial(platform: String, handle: String): Result<Unit> {
+        return try {
+            val user = auth.currentUser ?: return Result.failure(Exception("Sign in to save your page ID."))
+            val token = user.getIdToken(false).await().token
+                ?: return Result.failure(Exception("Could not verify your account."))
+            val response = RetrofitClient.paymentApi.saveSellerSocial(
+                "Bearer $token",
+                SellerSocialRequest(platform = platform, handle = handle)
+            )
+            val body = response.body()
+            if (response.isSuccessful && body?.success == true) {
+                loadSellerProfile()
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception(body?.error ?: "Could not save your page ID (${response.code()})."))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Records the follow server-side; see api/seller-follow.js for why it cannot be verified. */
+    suspend fun markWearAiFollowed(): Result<Unit> {
+        return try {
+            val user = auth.currentUser ?: return Result.failure(Exception("Sign in first."))
+            val token = user.getIdToken(false).await().token
+                ?: return Result.failure(Exception("Could not verify your account."))
+            val response = RetrofitClient.paymentApi.markSellerFollowed("Bearer $token", SellerFollowRequest(true))
+            val body = response.body()
+            if (response.isSuccessful && body?.success == true) {
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception(body?.error ?: "Could not record the follow (${response.code()})."))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }

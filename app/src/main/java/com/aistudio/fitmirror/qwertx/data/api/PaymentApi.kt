@@ -57,7 +57,18 @@ interface PaymentApi {
 
     @GET("/api/customers")
     suspend fun customers(@Header("Authorization") authorization: String): Response<CustomersResponse>
+
+    @POST("/api/seller-follow")
+    suspend fun markSellerFollowed(@Header("Authorization") authorization: String, @Body request: SellerFollowRequest): Response<SellerFollowResponse>
+
+    @POST("/api/seller-social")
+    suspend fun saveSellerSocial(@Header("Authorization") authorization: String, @Body request: SellerSocialRequest): Response<SellerSocialResponse>
 }
+
+data class SellerFollowRequest(val followed: Boolean = true)
+data class SellerFollowResponse(val success: Boolean? = null, val followedWearAi: Boolean? = null, val error: String? = null)
+data class SellerSocialRequest(val platform: String = "", val handle: String = "")
+data class SellerSocialResponse(val success: Boolean? = null, val handle: String? = null, val error: String? = null)
 
 data class CustomersResponse(
     val success: Boolean? = null,
