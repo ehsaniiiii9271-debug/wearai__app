@@ -1,4 +1,5 @@
 const admin = require('firebase-admin');
+const crypto = require('crypto');
 
 if (!admin.apps.length) {
     admin.initializeApp({
@@ -10,9 +11,54 @@ if (!admin.apps.length) {
     });
 }
 
+/**
+ * NOWPayments signs each callback with HMAC-SHA512 over the JSON body with its
+ * keys sorted, using the IPN secret, and sends it as `x-nowpayments-sig`.
+ *
+ * This endpoint used to read `payment_status` straight out of the request body
+ * and credit the account, with no check of any kind. Anyone who could reach it
+ * could POST { order_id, payment_status: "finished" } for an order they had just
+ * created and be credited without paying -- the whole paid product for free.
+ *
+ * Fails closed: no secret configured means no callback is trusted. Set
+ * NOWPAYMENTS_IPN_SECRET in Vercel (NOWPayments dashboard -> Settings -> IPN).
+ */
+function sortKeys(value) {
+    if (Array.isArray(value)) return value.map(sortKeys);
+    if (value && typeof value === 'object') {
+        return Object.keys(value).sort().reduce((acc, key) => {
+            acc[key] = sortKeys(value[key]);
+            return acc;
+        }, {});
+    }
+    return value;
+}
+
+function hasValidSignature(req) {
+    const secret = process.env.NOWPAYMENTS_IPN_SECRET;
+    if (!secret) return false;
+
+    const provided = String(req.headers['x-nowpayments-sig'] || '');
+    if (!provided) return false;
+
+    const expected = crypto
+        .createHmac('sha512', secret)
+        .update(JSON.stringify(sortKeys(req.body || {})))
+        .digest('hex');
+
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(provided, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 module.exports = async (req, res) => {
     if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Method not allowed' });
+    }
+
+    if (!hasValidSignature(req)) {
+        console.warn('IPN rejected: missing or invalid signature');
+        return res.status(401).json({ error: 'Invalid signature' });
     }
 
     try {
