@@ -319,16 +319,16 @@ fun SellerDashboardScreen(
 
             // Separates the profile block (page ID, follow gate) from the code
             // tools below, which act on credits rather than on the seller's identity.
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(
                 modifier = Modifier.fillMaxWidth(),
                 thickness = 1.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             val canGenerate = credits > 0
-            val countToGenerate = minOf(credits, 30)
+            val countToGenerate = minOf(credits, 100)
 
             Button(
                 onClick = { viewModel.generateReferralCodes() },
@@ -337,9 +337,13 @@ fun SellerDashboardScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
             ) {
                 Text(
-                    if (isGeneratingReferralCodes) stringResource(R.string.generating_30_codes)
-                    else if (credits >= 30) stringResource(R.string.generate_30_codes, credits)
-                    else stringResource(R.string.generate_custom_codes, countToGenerate, credits)
+                    when {
+                        isGeneratingReferralCodes -> stringResource(R.string.generating_30_codes)
+                        // Say how many this press makes and how many are left, so a
+                        // 500-credit pack does not look like it "only gave 100".
+                        countToGenerate < credits -> stringResource(R.string.generate_batch_codes, countToGenerate, credits)
+                        else -> stringResource(R.string.generate_all_codes, countToGenerate)
+                    }
                 )
             }
 

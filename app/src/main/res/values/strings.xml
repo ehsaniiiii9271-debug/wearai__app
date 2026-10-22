@@ -114,7 +114,8 @@
     <string name="refresh_sync">Refresh Sync</string>
     <string name="page_id_label">Your Page ID (printed on photos)</string>
     <string name="generate_code">GENERATE CODE (%1$d)</string>
-    <string name="generate_30_codes">GENERATE 30 CODES (%1$d CREDITS)</string>
+    <string name="generate_all_codes">GENERATE %1$d CODES (%1$d CREDITS)</string>
+    <string name="generate_batch_codes">GENERATE %1$d CODES (%1$d OF %2$d CREDITS)</string>
     <string name="generate_custom_codes" translatable="false">GENERATE %1$d CODES (%2$d CREDITS)</string>
     <string name="generating_30_codes">GENERATING CODES…</string>
     <string name="generate_codes_needs_30_credits">At least 30 credits are required to generate a batch.</string>

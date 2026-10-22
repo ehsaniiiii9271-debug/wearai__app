@@ -135,12 +135,12 @@ val homeBusinessPlans = listOf(
 )
 
 val homeBulkPlans = listOf(
-    HomeBusinessPlan("bulk_300", "500 Codes", "$300", "", priceAmount = "300"),
-    HomeBusinessPlan("bulk_500", "1,000 Codes", "$500", "", priceAmount = "500"),
-    HomeBusinessPlan("bulk_700", "1,600 Codes", "$700", "", priceAmount = "700"),
-    HomeBusinessPlan("bulk_1000", "3,000 Codes", "$1,000", "", priceAmount = "1000"),
-    HomeBusinessPlan("bulk_1500", "5,000 Codes", "$1,500", "", priceAmount = "1500"),
-    HomeBusinessPlan("bulk_3000", "15,000 Codes", "$3,000", "", priceAmount = "3000")
+    HomeBusinessPlan("bulk_300", "300 Codes", "$300", "", priceAmount = "300"),
+    HomeBusinessPlan("bulk_500", "500 Codes", "$500", "", priceAmount = "500"),
+    HomeBusinessPlan("bulk_700", "700 Codes", "$700", "", priceAmount = "700"),
+    HomeBusinessPlan("bulk_1000", "1,000 Codes", "$1,000", "", priceAmount = "1000"),
+    HomeBusinessPlan("bulk_1500", "1,500 Codes", "$1,500", "", priceAmount = "1500"),
+    HomeBusinessPlan("bulk_3000", "3,000 Codes", "$3,000", "", priceAmount = "3000")
 )
 
 private fun homeFormatCoin(c: String): String = when (c.lowercase()) {

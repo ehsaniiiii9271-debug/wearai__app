@@ -323,7 +323,7 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
                     _referralMessage.value = getApplication<Application>().getString(R.string.no_credits_message)
                     return@launch
                 }
-                val countToGenerate = minOf(profile.credits, 30)
+                val countToGenerate = minOf(profile.credits, 100)
                 val result = referralRepository.generateCodes(user.uid, countToGenerate)
                 if (result.isSuccess) {
                     val batch = result.getOrNull()

@@ -8,12 +8,12 @@ const PACK_CREDITS = {
     pack_2: 40,
     pack_3: 70,
     pack_4: 120,
-    bulk_300: 500,
-    bulk_500: 1000,
-    bulk_700: 1600,
-    bulk_1000: 3000,
-    bulk_1500: 5000,
-    bulk_3000: 15000
+    bulk_300: 300,
+    bulk_500: 500,
+    bulk_700: 700,
+    bulk_1000: 1000,
+    bulk_1500: 1500,
+    bulk_3000: 3000
 };
 
 module.exports = async (req, res) => {
