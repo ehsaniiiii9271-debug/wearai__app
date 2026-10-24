@@ -47,7 +47,11 @@ async function askGemini(apiKey, imageBase64, reference) {
         generationConfig: {
             temperature: 0.1,
             maxOutputTokens: 4096,
-            responseMimeType: 'application/json'
+            responseMimeType: 'application/json',
+            // 2.5 models spend output tokens "thinking" before they answer, and
+            // that budget comes out of the same 4096 -- which truncated the JSON
+            // mid-string. This is arithmetic, not reasoning.
+            thinkingConfig: { thinkingBudget: 0 }
         }
     });
 
@@ -62,7 +66,8 @@ async function askGemini(apiKey, imageBase64, reference) {
             const text = payload?.candidates?.[0]?.content?.parts
                 ?.map((part) => part.text || '')
                 .join('') || '';
-            if (text) return { text, model };
+            const finishReason = payload?.candidates?.[0]?.finishReason || null;
+            if (text) return { text, model, finishReason };
             return null;
         }
 
@@ -135,6 +140,7 @@ module.exports = async (req, res) => {
             return res.status(502).json({
                 success: false,
                 error: parseError.message,
+                finishReason: answer.finishReason,
                 rawPreview: answer.text.slice(0, 400)
             });
         }
