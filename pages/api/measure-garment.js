@@ -80,8 +80,14 @@ module.exports = async (req, res) => {
                     { text: buildPrompt(reference) }
                 ]
             }],
-            // Measurements, not prose. Keep it cold.
-            generationConfig: { temperature: 0.1, maxOutputTokens: 1024 }
+            // Measurements, not prose. Keep it cold, ask for JSON only, and give
+            // it room: eight measurements plus the button block overflowed a
+            // 1024-token cap and came back as a truncated object.
+            generationConfig: {
+                temperature: 0.1,
+                maxOutputTokens: 4096,
+                responseMimeType: 'application/json'
+            }
         });
 
         let payload = null;
