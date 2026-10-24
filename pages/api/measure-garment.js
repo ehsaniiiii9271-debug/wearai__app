@@ -125,7 +125,19 @@ module.exports = async (req, res) => {
             return res.status(502).json({ success: false, error: 'The measuring service did not answer.' });
         }
 
-        let result = parseAiResponse(answer.text, reference);
+        let result;
+        try {
+            result = parseAiResponse(answer.text, reference);
+        } catch (parseError) {
+            // Hand back what the model actually said. Without it the only
+            // symptom is 'not valid JSON', which says nothing about why.
+            console.error('parse failed, raw:', answer.text.slice(0, 400));
+            return res.status(502).json({
+                success: false,
+                error: parseError.message,
+                rawPreview: answer.text.slice(0, 400)
+            });
+        }
         let fellBackToEye = false;
 
         // No button in the photo, or a button but nothing measurable: the eye is
