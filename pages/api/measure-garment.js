@@ -170,6 +170,9 @@ module.exports = async (req, res) => {
                 referenceMm: reference.type === 'eye' ? EYE_PUPIL_MM : reference.mm,
                 declaredLigne: ligne,
                 fellBackToEye,
+                // The scale came from the eye, so a button block in that reply
+                // describes nothing the numbers rest on.
+                button: reference.type === 'eye' ? null : result.button,
                 model: answer.model
             }
         });
