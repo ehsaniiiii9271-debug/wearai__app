@@ -27,7 +27,9 @@ const {
  * Response { success, result: { measurements, button, confidence, explain, ... } }
  */
 
-const GEMINI_MODEL = 'gemini-2.0-flash';
+// Model names age out. Try the current ones in order and remember which
+// answered, rather than pinning the endpoint to a name that may 404 tomorrow.
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-1.5-flash'];
 
 module.exports = async (req, res) => {
     if (req.method !== 'POST') {
@@ -71,34 +73,48 @@ module.exports = async (req, res) => {
             ? String(rawImage).split('base64,')[1]
             : String(rawImage);
 
-        const geminiResponse = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [{
-                        parts: [
-                            { inline_data: { mime_type: 'image/jpeg', data: clean } },
-                            { text: buildPrompt(reference) }
-                        ]
-                    }],
-                    // Measurements, not prose. Keep it cold.
-                    generationConfig: { temperature: 0.1, maxOutputTokens: 1024 }
-                })
-            }
-        );
+        const requestBody = JSON.stringify({
+            contents: [{
+                parts: [
+                    { inline_data: { mime_type: 'image/jpeg', data: clean } },
+                    { text: buildPrompt(reference) }
+                ]
+            }],
+            // Measurements, not prose. Keep it cold.
+            generationConfig: { temperature: 0.1, maxOutputTokens: 1024 }
+        });
 
-        if (!geminiResponse.ok) {
-            const detail = await geminiResponse.text();
-            console.error('Gemini rejected the request:', geminiResponse.status, detail.slice(0, 300));
-            return res.status(502).json({
-                success: false,
-                error: `The measuring service returned ${geminiResponse.status}.`
-            });
+        let payload = null;
+        let usedModel = null;
+        let lastStatus = null;
+
+        for (const model of GEMINI_MODELS) {
+            const attempt = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody }
+            );
+
+            if (attempt.ok) {
+                payload = await attempt.json();
+                usedModel = model;
+                break;
+            }
+
+            lastStatus = attempt.status;
+            const detail = await attempt.text();
+            console.error(`Gemini ${model} -> ${attempt.status}:`, detail.slice(0, 200));
+
+            // Only a missing/retired model is worth retrying; a bad key or a
+            // blocked request will fail the same way for every name.
+            if (attempt.status !== 404) break;
         }
 
-        const payload = await geminiResponse.json();
+        if (!payload) {
+            return res.status(502).json({
+                success: false,
+                error: `The measuring service returned ${lastStatus || 'an error'}.`
+            });
+        }
         const text = payload?.candidates?.[0]?.content?.parts
             ?.map((part) => part.text || '')
             .join('') || '';
@@ -114,6 +130,7 @@ module.exports = async (req, res) => {
             result: {
                 ...result,
                 referenceType,
+                model: usedModel,
                 referenceMm: reference.type === 'eye' ? EYE_PUPIL_MM : reference.mm,
                 declaredLigne: ligne
             }
