@@ -31,6 +31,10 @@ function apiKey() {
 function asDataUrl(value) {
     const raw = String(value || '');
     if (!raw) return '';
+    // WaveSpeed takes either form. A URL must be passed through untouched --
+    // wrapping it as base64 produces 'data:image/png;base64,https://...', which
+    // it rejects with a message about the reference not being a URL or base64.
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
     if (raw.startsWith('data:')) return raw;
     // Assume PNG when the client sent a bare base64 string.
     return `data:image/png;base64,${raw}`;
