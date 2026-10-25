@@ -21,8 +21,9 @@
   /* ======================================================================== */
 
   const FC = window.WEARAI_FIREBASE_CONFIG || {};
-  const ADMIN_EMAILS = (window.WEARAI_ADMIN_EMAILS || []).map((e) => String(e).toLowerCase());
-  const ADMIN_UIDS = window.WEARAI_ADMIN_UIDS || [];
+  // Admin status is not a client-side constant any more: it is asked of
+  // /api/whoami and cached on S.isAdmin. The old arrays lived in a public
+  // config file, so anyone could read the owner's address out of the page.
   const FEEDBACK_EMAIL = window.WEARAI_FEEDBACK_EMAIL || 'im.wearai@gmail.com';
   const APK_FALLBACK = window.WEARAI_APK_FALLBACK || '/wearAi.v.1.3.apk';
 
@@ -331,13 +332,26 @@
     paywallTab: 0,
     paywallPlan: 0,
     dashboardTab: 0,
-    platform: 'Instagram'
+    platform: 'Instagram',
+    isAdmin: false
   };
 
   const isAdmin = () => {
     if (!S.user) return false;
-    if (ADMIN_UIDS.indexOf(S.user.uid) !== -1) return true;
-    return ADMIN_EMAILS.indexOf(String(S.user.email || '').toLowerCase().trim()) !== -1;
+    return S.isAdmin === true;
+  };
+
+  // Ask the server once per sign-in. Firestore holds the allowlist.
+  const refreshAdmin = async () => {
+    if (!S.user) { S.isAdmin = false; return; }
+    try {
+      const token = await getIdToken();
+      if (!token) { S.isAdmin = false; return; }
+      const res = await getJSON('/api/whoami', { Authorization: 'Bearer ' + token });
+      S.isAdmin = res && res.isAdmin === true;
+    } catch (e) {
+      S.isAdmin = false;
+    }
   };
   // AdminHelper.canAccessFeatures
   const canAccessFeatures = () => isAdmin() || S.hasUsedReferralCode;
@@ -3106,7 +3120,12 @@
     let booted = false;
     fbAuth.onAuthStateChanged(async (user) => {
       S.user = user;
-      if (user) S.userProfile = await fetchUserProfile(user.uid);
+      if (user) {
+        S.userProfile = await fetchUserProfile(user.uid);
+        await refreshAdmin();
+      } else {
+        S.isAdmin = false;
+      }
       if (booted) return;
       booted = true;
 

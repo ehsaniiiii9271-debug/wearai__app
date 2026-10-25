@@ -26,6 +26,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // The admin allowlist. Server-only: /api/whoami answers "am I an admin" for
+    // the caller without revealing anyone else, and /api/admin-add-test-credits
+    // re-checks the document before granting anything. A client must not be able
+    // to read the list, and certainly not to add itself to it.
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
     // Orders are created and settled server-side (ipn.js).
     match /orders/{orderId} {
       allow read: if request.auth != null && resource.data.uid == request.auth.uid;

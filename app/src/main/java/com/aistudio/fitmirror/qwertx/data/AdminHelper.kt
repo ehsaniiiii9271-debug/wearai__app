@@ -3,21 +3,39 @@ package com.aistudio.fitmirror.qwertx.data
 import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 
+/**
+ * Whether the signed-in account is an admin.
+ *
+ * This used to hold the owner's email and uid as string constants. They ended up
+ * inside every APK, readable with jadx, and the only way to add or remove an
+ * admin was to ship a new build. The allowlist lives in Firestore
+ * (`admins/{uid}`) and is served by /api/whoami; this object just caches the
+ * answer for the UI.
+ *
+ * The cache is a convenience, never the authority: every privileged endpoint
+ * re-checks the Firestore document server-side, so a tampered cache buys a
+ * screen, not a capability.
+ */
 object AdminHelper {
 
-    private val ADMIN_UIDS = setOf(
-        "ht8FbhIzfhRPundRO9PeSU3xL0Y2"
-    )
+    @Volatile
+    private var cachedIsAdmin: Boolean = false
 
-    private val ADMIN_EMAILS = setOf(
-        "hastamesy@gmail.com"
-    ).map { it.lowercase() }.toSet()
+    /** Called at startup with the last known answer, before the network replies. */
+    fun primeFromCache(isAdmin: Boolean) {
+        cachedIsAdmin = isAdmin
+    }
+
+    /** Called after /api/whoami answers. */
+    fun setAdmin(isAdmin: Boolean) {
+        cachedIsAdmin = isAdmin
+    }
 
     fun isCurrentUserAdmin(): Boolean {
-        val user = FirebaseAuth.getInstance().currentUser ?: return false
-        val uid = user.uid
-        val email = user.email?.lowercase()?.trim() ?: ""
-        return ADMIN_UIDS.contains(uid) || ADMIN_EMAILS.contains(email)
+        // No session, no admin: a signed-out user must never inherit the flag
+        // left behind by the previous account on this device.
+        if (FirebaseAuth.getInstance().currentUser == null) return false
+        return cachedIsAdmin
     }
 
     fun canAccessFeatures(context: Context): Boolean {

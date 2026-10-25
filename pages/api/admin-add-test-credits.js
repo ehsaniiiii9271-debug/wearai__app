@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
 
-const ADMIN_UIDS = new Set(['ht8FbhIzfhRPundRO9PeSU3xL0Y2']);
-const ADMIN_EMAILS = new Set(['hastamesy@gmail.com']);
+// Who is an admin lives in Firestore (`admins/{uid}`), not here. A hardcoded
+// email in the source is readable by anyone who decompiles the APK or opens
+// DevTools, and it puts the owner's address in every copy of the app.
 const PACK_CREDITS = {
     pack_1: 20,
     pack_2: 40,
@@ -22,7 +23,9 @@ module.exports = async (req, res) => {
     try {
         const user = await verifyFirebaseRequest(req);
         const email = (user.email || '').toLowerCase();
-        if (!ADMIN_UIDS.has(user.uid) && !ADMIN_EMAILS.has(email)) {
+
+        const adminDoc = await admin.firestore().collection('admins').doc(user.uid).get();
+        if (!adminDoc.exists) {
             return res.status(403).json({ error: 'Admin access required' });
         }
 

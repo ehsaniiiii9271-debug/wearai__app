@@ -252,7 +252,10 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
     fun loadSellerProfile() {
         val user = auth.currentUser ?: return
         _sellerProfile.value = sellerRepository.getLocalSellerProfile(user.uid, user.email ?: "")
+        // Paint the admin UI from last time, then correct it from the server.
+        AdminHelper.primeFromCache(prefs.getBoolean("is_admin", false))
         viewModelScope.launch {
+            refreshAdminFlag()
             try {
                 val profile = sellerRepository.getSellerProfile(user.uid, user.email ?: "")
                 _sellerProfile.value = profile
@@ -348,6 +351,29 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _isGeneratingReferralCodes.value = false
             }
+        }
+    }
+
+    /**
+     * Asks the server whether this account is an admin.
+     *
+     * The answer lives in `admins/{uid}` and is not something the client can
+     * decide for itself. Cached in prefs so the UI does not flicker on the next
+     * launch; the cache is corrected on every load.
+     */
+    private suspend fun refreshAdminFlag() {
+        val user = auth.currentUser ?: return
+        try {
+            val token = user.getIdToken(false).await().token ?: return
+            val response = RetrofitClient.paymentApi.whoAmI("Bearer $token")
+            val body = response.body()
+            if (response.isSuccessful && body?.isAdmin != null) {
+                AdminHelper.setAdmin(body.isAdmin)
+                prefs.edit().putBoolean("is_admin", body.isAdmin).apply()
+            }
+        } catch (e: Exception) {
+            // Keep the cached answer; a network blip must not demote an admin.
+            android.util.Log.w("TryOnViewModel", "whoami failed: ${e.message}")
         }
     }
 

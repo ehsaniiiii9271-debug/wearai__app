@@ -66,10 +66,15 @@ interface PaymentApi {
 
     // Admin-only test top-up. Goes through the API because Firestore rules no
     // longer let a client raise its own `credits`.
+    // Server-side answer to "am I an admin"; the allowlist is a Firestore doc.
+    @GET("/api/whoami")
+    suspend fun whoAmI(@Header("Authorization") authorization: String): Response<WhoAmIResponse>
+
     @POST("/api/admin-add-test-credits")
     suspend fun adminAddTestCredits(@Header("Authorization") authorization: String, @Body request: AdminCreditsRequest): Response<AdminCreditsResponse>
 }
 
+data class WhoAmIResponse(val isAdmin: Boolean? = null, val error: String? = null)
 data class AdminCreditsRequest(val pack_id: String = "")
 data class AdminCreditsResponse(val success: Boolean? = null, val credits: Int? = null, val error: String? = null)
 
