@@ -642,6 +642,9 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        // Sellers only. The buyer tab is "enter your seller's code"
+                        // and nothing else -- a test button there sidestepped it.
+                        if (selectedTabIndex == 1) {
                         Spacer(modifier = Modifier.height(12.dp))
                         SellerFreeTrialCard(
                             remaining = viewModel.sellerFreeTestRemaining,
@@ -667,6 +670,7 @@ fun HomeScreen(
                                 }
                             }
                         )
+                        }
                         Spacer(modifier = Modifier.height(20.dp))
                     }
                 }
@@ -726,19 +730,27 @@ private fun SellerFreeTrialCard(
             Text(text = "Free Trial: $remaining AI renders left", fontWeight = FontWeight.ExtraBold, color = SuccessGreen)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Try the seller dashboard without a code referral. Buyers do not get a test mode — they enter the referral code their seller gives them.",
+                text = "Test the full buyer flow and seller experience without a code referral, then upgrade when you want to keep creating.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(12.dp))
-            // No buyer test button on purpose: the buyer's whole flow is "enter
-            // the seller's code", and a test mode there bypassed that.
             Button(
-                onClick = onStartBusinessTest,
+                onClick = onStartBuyerTest,
+                enabled = remaining > 0,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                 shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("🧑 Start Free Test (Buyer)", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onStartBusinessTest,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = SuccessGreen)
             ) {
                 Icon(Icons.Default.Storefront, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))

@@ -51,7 +51,10 @@ data class SubscriptionStatusResponse(
 @JsonClass(generateAdapter = true)
 data class GenerateImageRequest(
     val userPhotoBase64: String,
-    val clothingPhotosBase64: List<String>
+    val clothingPhotosBase64: List<String>,
+    // Sent to the try-on model as guidance: the person's measurements and the
+    // instruction to keep the original pose. Null means "use the server default".
+    val prompt: String? = null
 )
 
 @JsonClass(generateAdapter = true)

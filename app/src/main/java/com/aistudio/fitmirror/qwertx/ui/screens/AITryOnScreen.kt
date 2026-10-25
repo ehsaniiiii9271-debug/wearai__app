@@ -448,10 +448,24 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                             val fullBodyBase64 = uriToBase64(context, fullBodyPhotoUri!!)
                             val clothingBase64List = clothingPhotoUris.map { uriToBase64(context, it) }
 
-                            // ✅ API واقعی
+                            // Measurements and pose go to the model as text. They used
+                            // to be saved for the seller's size-match emails and then
+                            // ignored here, so filling them changed nothing about the
+                            // picture -- which is what a seller expects it to do.
+                            val fitLines = bodyMeasurements.entries.joinToString(", ") { (key, value) ->
+                                "$key ${value.toInt()} cm"
+                            }
+                            val promptParts = mutableListOf(
+                                "Dress the person in the garment exactly as shown, at its real length — full-length sleeves and full-length trousers down to the ankles. Never shorten, crop or turn trousers into shorts.",
+                                "Keep the person's face, hair, body position, pose, hands, background and camera angle exactly as in the original photo. Only the clothing changes."
+                            )
+                            if (fitLines.isNotEmpty()) {
+                                promptParts.add("Fit the garment to these body measurements: $fitLines.")
+                            }
                             val request = GenerateImageRequest(
                                 userPhotoBase64 = fullBodyBase64,
-                                clothingPhotosBase64 = clothingBase64List
+                                clothingPhotosBase64 = clothingBase64List,
+                                prompt = promptParts.joinToString(" ")
                             )
                             val response = ApiClient.api.generateImage(request)
 
