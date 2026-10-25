@@ -50,7 +50,7 @@ async function submit(key, personImage, garmentImages, prompt) {
             output_format: 'png',
             // Optional. BRIA uses it as guidance -- it is the only lever we have
             // against it cropping long trousers into shorts.
-            ...(prompt ? { prompt } : {})
+            prompt
         })
     });
 
@@ -121,7 +121,13 @@ module.exports = async (req, res) => {
             return res.status(503).json({ success: false, error: 'The image service is not configured.' });
         }
 
-        const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 400) : '';
+        // Without guidance BRIA rendered a pyjama set's long trousers as shorts:
+        // it saw a garment on a hanger, not a full-length pair. This default
+        // tells it not to shorten anything, and the client can override it.
+        const DEFAULT_PROMPT = 'Dress the person in the garment exactly as shown. Keep every part of it at its real length — full-length sleeves and full-length trousers down to the ankles. Never shorten, crop or turn trousers into shorts.';
+        const prompt = typeof body.prompt === 'string' && body.prompt.trim()
+            ? body.prompt.trim().slice(0, 400)
+            : DEFAULT_PROMPT;
         const taskId = await submit(key, person, garments, prompt);
         const resultUrl = await waitForResult(key, taskId);
 
