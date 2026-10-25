@@ -76,6 +76,22 @@ import com.aistudio.fitmirror.qwertx.data.api.GenerateImageRequest
 @Composable
 fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
+
+    // Saving needs WRITE_EXTERNAL_STORAGE only below Android 10; the launcher is
+    // declared here so the button deep in the result block can reach it.
+    var pendingSaveBase64 by remember { mutableStateOf<String?>(null) }
+    val savePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val data = pendingSaveBase64
+        pendingSaveBase64 = null
+        if (granted && data != null) {
+            val ok = saveTryOnToGallery(context, data)
+            Toast.makeText(context, if (ok) "Saved to your gallery" else "Could not save the image", Toast.LENGTH_SHORT).show()
+        } else if (!granted) {
+            Toast.makeText(context, "Storage permission is needed to save", Toast.LENGTH_LONG).show()
+        }
+    }
     var fullBodyPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var clothingPhotoUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var isGenerating by remember { mutableStateOf(false) }
@@ -458,10 +474,11 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                 }
             }
 
-            if (generatedImageBase64 != null) {
+            val resultBase64 = generatedImageBase64
+            if (resultBase64 != null) {
                 Spacer(modifier = Modifier.height(24.dp))
                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    val imageBytes = android.util.Base64.decode(generatedImageBase64, android.util.Base64.DEFAULT)
+                    val imageBytes = android.util.Base64.decode(resultBase64, android.util.Base64.DEFAULT)
                     val bmp = android.graphics.BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
                     if (bmp != null) {
                         androidx.compose.foundation.Image(
@@ -470,6 +487,40 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().height(500.dp),
                             contentScale = ContentScale.Crop
                         )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // The result is the whole point of the flow: it has to be
+                // possible to keep it or send it somewhere without a screenshot.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val needsPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                            if (needsPermission) {
+                                pendingSaveBase64 = resultBase64
+                                savePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            } else {
+                                val ok = saveTryOnToGallery(context, resultBase64)
+                                Toast.makeText(context, if (ok) "Saved to your gallery" else "Could not save the image", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Save to Gallery", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { shareTryOn(context, resultBase64) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Share", fontSize = 12.sp)
                     }
                 }
             }
@@ -643,4 +694,60 @@ suspend fun uriToBase64(context: Context, uri: Uri): String = withContext(Dispat
     val byteArrayOutputStream = ByteArrayOutputStream()
     bitmap.compress(Bitmap.CompressFormat.JPEG, 80, byteArrayOutputStream)
     Base64.encodeToString(byteArrayOutputStream.toByteArray(), Base64.NO_WRAP)
+}
+/**
+ * Writes a generated try-on into the device gallery.
+ *
+ * MediaStore on API 29+ needs no permission at all; below that the caller has
+ * already asked for WRITE_EXTERNAL_STORAGE. Returns false rather than throwing
+ * so the button can tell the seller what happened.
+ */
+private fun saveTryOnToGallery(context: android.content.Context, base64: String): Boolean {
+    return try {
+        val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+        val name = "wearai_tryon_${System.currentTimeMillis()}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/WearAI")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+        true
+    } catch (e: Exception) {
+        android.util.Log.w("AITryOn", "save failed: ${e.message}")
+        false
+    }
+}
+
+/** Hands the image to the system share sheet via the app's FileProvider. */
+private fun shareTryOn(context: android.content.Context, base64: String) {
+    try {
+        val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, "wearai_tryon.jpg")
+        file.writeBytes(bytes)
+
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/jpeg"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share your try-on"))
+    } catch (e: Exception) {
+        android.util.Log.w("AITryOn", "share failed: ${e.message}")
+        Toast.makeText(context, "Could not share the image", Toast.LENGTH_SHORT).show()
+    }
 }

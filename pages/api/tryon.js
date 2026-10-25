@@ -40,14 +40,17 @@ function asDataUrl(value) {
     return `data:image/png;base64,${raw}`;
 }
 
-async function submit(key, personImage, garmentImages) {
+async function submit(key, personImage, garmentImages, prompt) {
     const response = await fetch(`${WAVESPEED_BASE}/${MODEL}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify({
             image: personImage,
             reference_images: garmentImages,
-            output_format: 'png'
+            output_format: 'png',
+            // Optional. BRIA uses it as guidance -- it is the only lever we have
+            // against it cropping long trousers into shorts.
+            ...(prompt ? { prompt } : {})
         })
     });
 
@@ -118,7 +121,8 @@ module.exports = async (req, res) => {
             return res.status(503).json({ success: false, error: 'The image service is not configured.' });
         }
 
-        const taskId = await submit(key, person, garments);
+        const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 400) : '';
+        const taskId = await submit(key, person, garments, prompt);
         const resultUrl = await waitForResult(key, taskId);
 
         const imageResponse = await fetch(resultUrl);
