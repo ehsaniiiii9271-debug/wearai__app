@@ -10,6 +10,14 @@ module.exports = async (req, res) => {
     const key = (process.env.wavespeed || process.env.WAVESPEED_API_KEY || '').trim();
     if (!key) return res.status(500).json({ error: 'no key' });
 
+    // Result mode: GET /api/_ws?task=<id>
+    if (req.method === 'GET' && req.query.task) {
+        const r = await fetch(`https://api.wavespeed.ai/api/v3/predictions/${encodeURIComponent(req.query.task)}/result`, {
+            headers: { Authorization: `Bearer ${key}` }
+        });
+        return res.status(200).json({ status: r.status, body: (await r.text()).slice(0, 900) });
+    }
+
     // Proxy mode: relay a raw body to a model so its validation error tells us
     // the real schema. POST /api/_ws?model=bria/virtual-try-on
     if (req.method === 'POST') {
