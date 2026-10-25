@@ -299,7 +299,21 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
                         AdminCreditsRequest(pack_id = packId)
                     )
                     if (response.isSuccessful && response.body()?.success == true) {
-                        loadSellerProfile()
+                        // The endpoint answers with the balance it just wrote. Use it
+                        // instead of re-reading Firestore, which can hand back a cached
+                        // document and leave the dashboard showing the old number.
+                        val credited = response.body()?.credits
+                        if (credited != null && _sellerProfile.value != null) {
+                            // Trust the number the transaction wrote. Calling
+                            // loadSellerProfile() here would re-read Firestore and
+                            // could paint an older value over it.
+                            _sellerProfile.value = _sellerProfile.value?.copy(credits = credited)
+                            prefs.edit().putInt("credits_${user.uid}", credited).apply()
+                        } else {
+                            // No profile on screen yet, or no balance in the reply:
+                            // fall back to the read.
+                            loadSellerProfile()
+                        }
                         true
                     } else {
                         _referralMessage.value = response.body()?.error ?: "Could not add test credits."
