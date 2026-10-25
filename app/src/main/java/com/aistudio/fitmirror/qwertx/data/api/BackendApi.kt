@@ -20,6 +20,6 @@ interface BackendApi {
     @GET("subscription-status")
     suspend fun getSubscriptionStatus(): SubscriptionStatusResponse
 
-    @POST("api/tryon-free")
+    @POST("api/tryon")
     suspend fun generateImage(@Body request: GenerateImageRequest): GenerateImageResponse
 }
