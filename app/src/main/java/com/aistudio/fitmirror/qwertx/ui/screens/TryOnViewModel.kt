@@ -370,6 +370,9 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
             if (response.isSuccessful && body?.isAdmin != null) {
                 AdminHelper.setAdmin(body.isAdmin)
                 prefs.edit().putBoolean("is_admin", body.isAdmin).apply()
+                android.util.Log.d("ADMIN_CHECK", "whoami: isAdmin=${body.isAdmin}")
+            } else {
+                android.util.Log.w("ADMIN_CHECK", "whoami HTTP ${response.code()}")
             }
         } catch (e: Exception) {
             // Keep the cached answer; a network blip must not demote an admin.

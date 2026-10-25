@@ -1,7 +1,14 @@
 package com.aistudio.fitmirror.qwertx.data
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
+import com.aistudio.fitmirror.qwertx.data.api.RetrofitClient
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 /**
  * Whether the signed-in account is an admin.
@@ -18,24 +25,56 @@ import com.google.firebase.auth.FirebaseAuth
  */
 object AdminHelper {
 
-    @Volatile
-    private var cachedIsAdmin: Boolean = false
+    // A Compose-observable state, not a plain Boolean. A plain field changes
+    // without telling anyone, so the screen that already read it keeps showing
+    // the old answer -- which is exactly why an admin could sign in and still
+    // see the buyer UI.
+    private val cachedIsAdmin = mutableStateOf(false)
 
     /** Called at startup with the last known answer, before the network replies. */
     fun primeFromCache(isAdmin: Boolean) {
-        cachedIsAdmin = isAdmin
+        cachedIsAdmin.value = isAdmin
     }
 
     /** Called after /api/whoami answers. */
     fun setAdmin(isAdmin: Boolean) {
-        cachedIsAdmin = isAdmin
+        cachedIsAdmin.value = isAdmin
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Refresh the flag from the server.
+     *
+     * Called at startup and on every sign-in: the home screen needs the answer
+     * before any seller screen has been opened, and only asking inside
+     * loadSellerProfile meant an admin saw the buyer UI until they visited the
+     * dashboard.
+     */
+    fun refreshAsync() {
+        val user = FirebaseAuth.getInstance().currentUser ?: run { setAdmin(false); return }
+        scope.launch {
+            try {
+                val token = user.getIdToken(false).await().token ?: return@launch
+                val response = RetrofitClient.paymentApi.whoAmI("Bearer $token")
+                val body = response.body()
+                if (response.isSuccessful && body?.isAdmin != null) {
+                    setAdmin(body.isAdmin)
+                    android.util.Log.d("ADMIN_CHECK", "whoami: isAdmin=${body.isAdmin}")
+                } else {
+                    android.util.Log.w("ADMIN_CHECK", "whoami HTTP ${response.code()}")
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("ADMIN_CHECK", "whoami failed: ${e.message}")
+            }
+        }
     }
 
     fun isCurrentUserAdmin(): Boolean {
         // No session, no admin: a signed-out user must never inherit the flag
         // left behind by the previous account on this device.
         if (FirebaseAuth.getInstance().currentUser == null) return false
-        return cachedIsAdmin
+        return cachedIsAdmin.value
     }
 
     fun canAccessFeatures(context: Context): Boolean {

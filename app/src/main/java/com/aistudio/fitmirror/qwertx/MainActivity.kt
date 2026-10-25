@@ -1,6 +1,7 @@
 package com.aistudio.fitmirror.qwertx
 
 import android.content.Context
+import com.aistudio.fitmirror.qwertx.data.AdminHelper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -80,6 +81,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         persistPendingRedeemFromIntent(intent)
         handleDeepLink(intent)
+
+        // Ask the server who this account is as soon as the app starts, and
+        // again whenever a different account signs in.
+        AdminHelper.refreshAsync()
+        com.google.firebase.auth.FirebaseAuth.getInstance().addAuthStateListener { state ->
+            if (state.currentUser != null) AdminHelper.refreshAsync()
+        }
 
         val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
         val savedLang = prefs.getString("app_language", "system") ?: "system"
