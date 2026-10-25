@@ -442,8 +442,12 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                                 "thigh" to thigh.toDoubleOrNull(),
                                 "calf" to calf.toDoubleOrNull()
                             ).mapNotNull { (key, value) -> value?.let { key to it } }.toMap()
+                            // Best effort, and deliberately quiet: the measurements already
+                            // go to the model in the prompt above. Failing to store them only
+                            // affects the seller's size-match emails, so it must not look
+                            // like the generation failed.
                             if (bodyMeasurements.isNotEmpty() && !BuyerMeasurementsRepository().save(bodyMeasurements)) {
-                                errorMessage = "Could not sync measurements yet; they will not be used for size-match emails until saved."
+                                android.util.Log.w("AITryOn", "measurements not stored")
                             }
                             val fullBodyBase64 = uriToBase64(context, fullBodyPhotoUri!!)
                             val clothingBase64List = clothingPhotoUris.map { uriToBase64(context, it) }
@@ -461,6 +465,19 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                             )
                             if (fitLines.isNotEmpty()) {
                                 promptParts.add("Fit the garment to these body measurements: $fitLines.")
+                            }
+                            // A heavy body in a garment cut for a smaller one has to
+                            // look tight, not be quietly resized to fit. That is the
+                            // whole point of typing the measurements in.
+                            val chestCm = chest.toDoubleOrNull() ?: 0.0
+                            val waistCm = waist.toDoubleOrNull() ?: 0.0
+                            if (chestCm >= 110 || waistCm >= 95) {
+                                promptParts.add(
+                                    "The body is larger than the garment. Render the garment TIGHT on it: " +
+                                        "fabric stretched across the chest and stomach, buttons straining and " +
+                                        "pulling open at the front, seams taut, the belly pressing visibly " +
+                                        "through the fabric. Do not enlarge the garment to make it fit."
+                                )
                             }
                             val request = GenerateImageRequest(
                                 userPhotoBase64 = fullBodyBase64,
@@ -489,7 +506,7 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                 if (isGenerating) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(24.dp))
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Generating...", fontWeight = FontWeight.Bold)
+                    Text("Generating… about 30s", fontWeight = FontWeight.Bold)
                 } else {
                     Text("🎨 Generate Try-On", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }

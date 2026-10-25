@@ -126,7 +126,7 @@ module.exports = async (req, res) => {
         // tells it not to shorten anything, and the client can override it.
         const DEFAULT_PROMPT = 'Dress the person in the garment exactly as shown. Keep every part of it at its real length — full-length sleeves and full-length trousers down to the ankles. Never shorten, crop or turn trousers into shorts.';
         const prompt = typeof body.prompt === 'string' && body.prompt.trim()
-            ? body.prompt.trim().slice(0, 400)
+            ? body.prompt.trim().slice(0, 1200)
             : DEFAULT_PROMPT;
         const taskId = await submit(key, person, garments, prompt);
         const resultUrl = await waitForResult(key, taskId);

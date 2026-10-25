@@ -1,38 +1,44 @@
-const { supabaseRequest, verifyFirebaseRequest, queryString } = require('../../lib/supabase');
+const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
 
 const MEASUREMENT_KEYS = ['chest', 'waist', 'hip', 'height', 'arm', 'thigh', 'calf'];
 
+/**
+ * Stores a buyer's body measurements.
+ *
+ * This used to go to Supabase, but SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY were
+ * never set in Vercel, so every call threw "Supabase server configuration is
+ * missing" and the app showed "Could not sync measurements yet" on every single
+ * generation. The project runs on Firebase, so they live there now.
+ */
 module.exports = async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
     try {
         const user = await verifyFirebaseRequest(req);
-        if (!user.email) return res.status(400).json({ error: 'Buyer email is unavailable' });
 
         const measurements = {};
         for (const key of MEASUREMENT_KEYS) {
             const rawValue = req.body?.body_measurements?.[key];
             if (rawValue === undefined || rawValue === null || rawValue === '') continue;
             const value = Number(rawValue);
+            // A chest of 20 cm or 300 cm is a typo, not a person.
             if (!Number.isFinite(value) || value < 20 || value > 300) {
                 return res.status(400).json({ error: `Invalid ${key} measurement` });
             }
             measurements[key] = value;
         }
+
         if (Object.keys(measurements).length === 0) {
             return res.status(400).json({ error: 'At least one body measurement is required' });
         }
 
-        const buyers = await supabaseRequest(`buyers?${queryString({
-            select: 'id,body_measurements', email: `eq.${user.email.toLowerCase()}`
-        })}`);
-        if (!buyers?.length) return res.status(200).json({ success: true, stored: false });
+        await admin.firestore().collection('buyers').doc(user.uid).set({
+            uid: user.uid,
+            email: (user.email || '').toLowerCase(),
+            bodyMeasurements: measurements,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
 
-        const mergedMeasurements = { ...(buyers[0].body_measurements || {}), ...measurements };
-        await supabaseRequest(`buyers?id=eq.${encodeURIComponent(buyers[0].id)}`, {
-            method: 'PATCH',
-            prefer: 'return=minimal',
-            body: { body_measurements: mergedMeasurements }
-        });
         return res.status(200).json({ success: true, stored: true });
     } catch (error) {
         console.error('Buyer measurements update failed:', error.message);
