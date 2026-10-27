@@ -637,7 +637,35 @@
   }
 
   // TryOnViewModel.generateTryOn — paywall gate, then the real backend call.
-  async function generateTryOn() {
+  /**
+   * The guidance the try-on model gets, identical to the Android client.
+   * Without it the model shortens trousers, redraws the pose, and resizes a
+   * garment to fit instead of showing it tight on a larger body.
+   */
+  function tryOnPrompt(measurements) {
+    const parts = [
+      'Dress the person in the garment exactly as shown, at its real length ' +
+        '\u2014 full-length sleeves and full-length trousers down to the ankles. Never ' +
+        'shorten, crop or turn trousers into shorts.',
+      "Keep the person's face, hair, body position, pose, hands, background and " +
+        'camera angle exactly as in the original photo. Only the clothing changes.'
+    ];
+
+    const keys = Object.keys(measurements || {});
+    if (keys.length) {
+      const fit = keys.map((k) => k + ' ' + Math.round(measurements[k]) + ' cm').join(', ');
+      parts.push('Fit the garment to these body measurements: ' + fit + '.');
+      if ((measurements.chest || 0) >= 110 || (measurements.waist || 0) >= 95) {
+        parts.push('The body is larger than the garment. Render the garment TIGHT on it: ' +
+          'fabric stretched across the chest and stomach, buttons straining and pulling ' +
+          'open at the front, seams taut, the belly pressing visibly through the fabric. ' +
+          'Do not enlarge the garment to make it fit.');
+      }
+    }
+    return parts.join(' ');
+  }
+
+  async function generateTryOn(measurements) {
     if (!S.photo) { toast('Please upload your full body photo!', 'err'); return; }
     if (!S.clothes.length) { toast('Please add at least one clothing photo!', 'err'); return; }
 
@@ -650,13 +678,7 @@
       const body = {
         userPhotoBase64: await toJpegBase64(S.photo),
         clothingPhotosBase64: await Promise.all(S.clothes.map((c) => toJpegBase64(c))),
-        // Same guidance the Android client sends. Without it the model shortens
-        // trousers and redraws the pose.
-        prompt: 'Dress the person in the garment exactly as shown, at its real length ' +
-          '— full-length sleeves and full-length trousers down to the ankles. Never ' +
-          'shorten, crop or turn trousers into shorts. Keep the person\'s face, hair, ' +
-          'body position, pose, hands, background and camera angle exactly as in the ' +
-          'original photo. Only the clothing changes.'
+        prompt: tryOnPrompt(measurements)
       };
       const token = await idToken();
       const res = await postJSON('/api/tryon', body, token ? { Authorization: 'Bearer ' + token } : {});
@@ -731,20 +753,19 @@
     stopPoll();
     if (!S.user) { navigate('login'); return; }
 
-    // AdminHelper path: simulated payment, real credits. Kept because the app
-    // ships it and the dashboard is otherwise impossible to top up.
+    // Admin path: the server grants the credits, exactly like the Android app.
+    // This used to write sellers/{uid}.credits straight from the browser, which
+    // the Firestore rules forbid -- `credits` must equal the stored value on any
+    // client update -- so it failed with permission-denied every time.
     if (isAdmin()) {
       S.payment = { state: 'creating' };
       render();
       try {
-        const creditsToAdd = PACK_CREDITS[packId] || 0;
-        await fbDb.runTransaction(async (tx) => {
-          const ref = fbDb.collection('sellers').doc(S.user.uid);
-          const snap = await tx.get(ref);
-          const current = Number((snap.exists && snap.data().credits) || 0);
-          if (snap.exists) tx.update(ref, { credits: current + creditsToAdd });
-          else tx.set(ref, { uid: S.user.uid, email: S.user.email || '', credits: current + creditsToAdd });
-        });
+        const token = await idToken();
+        const res = await postJSON('/api/admin-add-test-credits', { pack_id: packId },
+          token ? { Authorization: 'Bearer ' + token } : {});
+        if (!res || !res.success) throw new Error((res && res.error) || 'Could not add admin credits.');
+        if (S.sellerProfile && typeof res.credits === 'number') S.sellerProfile.credits = res.credits;
         await ensurePublicKey(null);
         S.payment = { state: 'success' };
       } catch (e) {
@@ -1167,12 +1188,16 @@
       '<div style="margin-top:16px">' + (S.homeTab === 0 ? buyerTabHtml() : businessTabHtml(credits, selectedPlan, expectedCredits)) + '</div>' +
       '</div>' +
 
-      '<div class="card info-green" style="margin-top:12px">' +
-      '<p class="center bold success" style="margin:0">Free Trial: ' + remaining + ' AI renders left</p>' +
-      '<p class="body-3 center" style="margin:4px 0 12px">Test the full buyer flow and seller experience without a code referral, then upgrade when you want to keep creating.</p>' +
-      '<button class="btn full green" id="hm-trial-buyer" style="text-transform:none;letter-spacing:0"' + (remaining <= 0 ? ' disabled' : '') + '>&#129489; Start Free Test (Buyer)</button>' +
-      '<button class="btn outline full" id="hm-trial-biz" style="margin-top:8px;text-transform:none;letter-spacing:0;color:var(--success);border-color:var(--success)">&#127978; Start Free Test (For Business)</button>' +
-      '</div>' +
+      // Sellers only, same as the app: the buyer tab is "enter your seller's
+      // code" and nothing else.
+      (S.homeTab === 1
+        ? '<div class="card info-green" style="margin-top:12px">' +
+          '<p class="center bold success" style="margin:0">Free Trial: ' + remaining + ' AI renders left</p>' +
+          '<p class="body-3 center" style="margin:4px 0 12px">Test the full buyer flow and seller experience without a code referral, then upgrade when you want to keep creating.</p>' +
+          '<button class="btn full green" id="hm-trial-buyer" style="text-transform:none;letter-spacing:0"' + (remaining <= 0 ? ' disabled' : '') + '>&#129489; Start Free Test (Buyer)</button>' +
+          '<button class="btn outline full" id="hm-trial-biz" style="margin-top:8px;text-transform:none;letter-spacing:0;color:var(--success);border-color:var(--success)">&#127978; Start Free Test (For Business)</button>' +
+          '</div>'
+        : '') +
 
       '<div class="section-head" style="margin-top:24px">' +
       '<div class="t"><span>&#128337;</span><span>YOUR HISTORY</span></div>' +
@@ -1376,17 +1401,16 @@
   }
 
   async function adminAddCredits(packId) {
-    const creditsToAdd = PACK_CREDITS[packId] || 0;
+    // Same reason as createPayment: the client may not raise its own credits.
+    // /api/admin-add-test-credits checks admins/{uid} server-side.
     try {
-      await fbDb.runTransaction(async (tx) => {
-        const ref = fbDb.collection('sellers').doc(S.user.uid);
-        const snap = await tx.get(ref);
-        const current = Number((snap.exists && snap.data().credits) || 0);
-        if (snap.exists) tx.update(ref, { credits: current + creditsToAdd });
-        else tx.set(ref, { uid: S.user.uid, email: S.user.email || '', credits: current + creditsToAdd });
-      });
+      const token = await idToken();
+      const res = await postJSON('/api/admin-add-test-credits', { pack_id: packId },
+        token ? { Authorization: 'Bearer ' + token } : {});
+      if (!res || !res.success) throw new Error((res && res.error) || 'rejected');
+      if (S.sellerProfile && typeof res.credits === 'number') S.sellerProfile.credits = res.credits;
       await ensurePublicKey(null);
-      toast(creditsToAdd + ' credits added - go to dashboard', 'ok');
+      toast((PACK_CREDITS[packId] || 0) + ' credits added - go to dashboard', 'ok');
       navigate('seller_dashboard');
     } catch (e) {
       toast('Could not add credits. Please try again.', 'err');
@@ -1688,7 +1712,7 @@
     $('#at-generate').onclick = async () => {
       const measurements = readMeasurements('at');
       if (Object.keys(measurements).length) await saveBuyerMeasurements(measurements);
-      await generateTryOn();
+      await generateTryOn(measurements);
     };
   };
 
