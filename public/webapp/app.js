@@ -33,7 +33,7 @@
   const FREE_TEST_START = 3;                               // prefs "seller_free_test_remaining"
   const FREE_TRIAL_MAX_CLOTHING = 3;                       // FreeTrialPolicy
   const MAX_CLOTHING = 5;                                  // AITryOnScreen maxClothingPhotos
-  const CODE_BATCH = 30;                                   // generate-code.js BATCH_SIZE
+  const CODE_BATCH = 100;                                  // generate-code.js BATCH_SIZE
   const CODE_MIN_CREDITS = 30;
 
   // HomeScreen.homeBusinessPlans / homeBulkPlans
@@ -44,12 +44,12 @@
     { id: 'pack_4', title: 'Pack 4: 120 Codes', price: '$120', amount: '120' }
   ];
   const BULK_PLANS = [
-    { id: 'bulk_300', title: '500 Codes', price: '$300', amount: '300' },
-    { id: 'bulk_500', title: '1,000 Codes', price: '$500', amount: '500' },
-    { id: 'bulk_700', title: '1,600 Codes', price: '$700', amount: '700' },
-    { id: 'bulk_1000', title: '3,000 Codes', price: '$1,000', amount: '1000' },
-    { id: 'bulk_1500', title: '5,000 Codes', price: '$1,500', amount: '1500' },
-    { id: 'bulk_3000', title: '15,000 Codes', price: '$3,000', amount: '3000' }
+    { id: 'bulk_300', title: '300 Codes', price: '$300', amount: '300' },
+    { id: 'bulk_500', title: '500 Codes', price: '$500', amount: '500' },
+    { id: 'bulk_700', title: '700 Codes', price: '$700', amount: '700' },
+    { id: 'bulk_1000', title: '1,000 Codes', price: '$1,000', amount: '1000' },
+    { id: 'bulk_1500', title: '1,500 Codes', price: '$1,500', amount: '1500' },
+    { id: 'bulk_3000', title: '3,000 Codes', price: '$3,000', amount: '3000' }
   ];
   // PaywallScreen.businessPlans (titles come from strings.xml pack_*_title)
   const PAYWALL_PLANS = [
@@ -649,9 +649,17 @@
     try {
       const body = {
         userPhotoBase64: await toJpegBase64(S.photo),
-        clothingPhotosBase64: await Promise.all(S.clothes.map((c) => toJpegBase64(c)))
+        clothingPhotosBase64: await Promise.all(S.clothes.map((c) => toJpegBase64(c))),
+        // Same guidance the Android client sends. Without it the model shortens
+        // trousers and redraws the pose.
+        prompt: 'Dress the person in the garment exactly as shown, at its real length ' +
+          '— full-length sleeves and full-length trousers down to the ankles. Never ' +
+          'shorten, crop or turn trousers into shorts. Keep the person\'s face, hair, ' +
+          'body position, pose, hands, background and camera angle exactly as in the ' +
+          'original photo. Only the clothing changes.'
       };
-      const res = await postJSON('/api/generate', body);
+      const token = await idToken();
+      const res = await postJSON('/api/tryon', body, token ? { Authorization: 'Bearer ' + token } : {});
       if (!res || !res.success || !res.imageBase64) {
         throw new Error((res && res.error) || 'AI failed to generate preview. Try again.');
       }
