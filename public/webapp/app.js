@@ -312,7 +312,9 @@
     wallSigs: [],
     referralMessage: null,
     busy: false,
-    darkTheme: store.bool('dark_theme', false),
+    // The app's signature look is gold on deep black; the site opens the same
+    // way. Anyone who prefers light keeps their saved choice.
+    darkTheme: store.bool('dark_theme', true),
     lang: store.get('app_language', 'system'),
     hasUsedReferralCode: store.bool('has_used_referral_code', false),
     sellerPageId: store.get('seller_page_id', ''),
