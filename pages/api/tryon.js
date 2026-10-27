@@ -1,28 +1,34 @@
 const { verifyFirebaseRequest } = require('../../lib/supabase');
 
 /**
- * Virtual try-on through WaveSpeed (BRIA's try-on model).
+ * Virtual try-on through WaveSpeed.
  *
- * Replaces the free Hugging Face Space that used to sit at /api/tryon-free: that
- * one ran a research model under a non-commercial licence on someone else's
- * machine, which is fine for a demo and wrong for a product brands pay for.
- * BRIA is licensed for commercial use and is the reason this endpoint exists.
+ * Was BRIA ($0.04/run), now GPT Image 2.5 ($0.024/run). Side by side on the same
+ * two photos, GPT kept the pose, background and hands exactly and reproduced the
+ * garment's buttons and print more faithfully -- and costs 40% less. BRIA stays
+ * mentioned because it was the licensed-commercial choice that replaced the old
+ * free Hugging Face Space; it is the fallback if this model regresses.
  *
- * Contract is unchanged from the old one, so the Android client does not care:
- *   request  { userPhotoBase64, clothingPhotosBase64: [string] }
+ * Contract is unchanged from the old one, so neither client cares:
+ *   request  { userPhotoBase64, clothingPhotosBase64: [string], prompt? }
  *   response { success, imageBase64, resultUrl }
  *
- * WaveSpeed is asynchronous -- submit, then poll. BRIA finishes in roughly 10-20
- * seconds and this function is allowed 60, so it waits inline and hands back the
- * image rather than making the client poll a second endpoint.
+ * WaveSpeed is asynchronous -- submit, then poll. This function is allowed 60s
+ * and the model finishes in roughly 15-25s, so it waits inline.
  */
 
 const WAVESPEED_BASE = 'https://api.wavespeed.ai/api/v3';
-const MODEL = 'bria/virtual-try-on';
+const MODEL = 'openai/gpt-image-2.5-sunburst/edit';
 
 // Leave headroom under the 60s function limit: the download still has to happen.
 const DEADLINE_MS = 48000;
 const POLL_INTERVAL_MS = 2000;
+
+const DEFAULT_PROMPT =
+    'Dress the person in the garments exactly as shown, at their real length — full-length ' +
+    'sleeves and full-length trousers down to the ankles. Never shorten, crop or turn trousers ' +
+    'into shorts. Keep the person\'s face, hair, body position, pose, hands, background and ' +
+    'camera angle exactly as in the first image. Only the clothing changes.';
 
 function apiKey() {
     return (process.env.wavespeed || process.env.WAVESPEED_API_KEY || '').trim();
@@ -40,18 +46,11 @@ function asDataUrl(value) {
     return `data:image/png;base64,${raw}`;
 }
 
-async function submit(key, personImage, garmentImages, prompt) {
+async function submit(key, images, prompt) {
     const response = await fetch(`${WAVESPEED_BASE}/${MODEL}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-        body: JSON.stringify({
-            image: personImage,
-            reference_images: garmentImages,
-            output_format: 'png',
-            // Optional. BRIA uses it as guidance -- it is the only lever we have
-            // against it cropping long trousers into shorts.
-            prompt
-        })
+        body: JSON.stringify({ prompt, images })
     });
 
     const text = await response.text();
@@ -105,9 +104,8 @@ module.exports = async (req, res) => {
             : [body.clothingPhotosBase64 || body.garment])
             .filter(Boolean)
             .map(asDataUrl)
-            // BRIA accepts one to three references; more than three is ignored
-            // rather than rejected, so trim here to keep the payload small.
-            .slice(0, 3);
+            // The model takes up to 16 references; five is what the app allows.
+            .slice(0, 5);
 
         if (!person || garments.length === 0) {
             return res.status(400).json({
@@ -121,14 +119,14 @@ module.exports = async (req, res) => {
             return res.status(503).json({ success: false, error: 'The image service is not configured.' });
         }
 
-        // Without guidance BRIA rendered a pyjama set's long trousers as shorts:
-        // it saw a garment on a hanger, not a full-length pair. This default
-        // tells it not to shorten anything, and the client can override it.
-        const DEFAULT_PROMPT = 'Dress the person in the garment exactly as shown. Keep every part of it at its real length — full-length sleeves and full-length trousers down to the ankles. Never shorten, crop or turn trousers into shorts.';
-        const prompt = typeof body.prompt === 'string' && body.prompt.trim()
+        // The model sees a numbered pile of images and needs telling which is
+        // which; without this it will happily dress the garment in the person.
+        const clientPrompt = typeof body.prompt === 'string' && body.prompt.trim()
             ? body.prompt.trim().slice(0, 1200)
             : DEFAULT_PROMPT;
-        const taskId = await submit(key, person, garments, prompt);
+        const prompt = `Image 1 is the person. ${garments.length > 1 ? `Images 2 to ${garments.length + 1} are the garments.` : 'Image 2 is the garment.'} ${clientPrompt}`;
+
+        const taskId = await submit(key, [person, ...garments], prompt);
         const resultUrl = await waitForResult(key, taskId);
 
         const imageResponse = await fetch(resultUrl);
@@ -137,7 +135,7 @@ module.exports = async (req, res) => {
         }
         const imageBase64 = Buffer.from(await imageResponse.arrayBuffer()).toString('base64');
 
-        return res.status(200).json({ success: true, imageBase64, resultUrl, taskId });
+        return res.status(200).json({ success: true, imageBase64, resultUrl, taskId, model: MODEL });
     } catch (error) {
         const status = error?.statusCode || (error?.message?.toLowerCase().includes('token') ? 401 : 500);
         console.error('try-on failed:', error.message);
