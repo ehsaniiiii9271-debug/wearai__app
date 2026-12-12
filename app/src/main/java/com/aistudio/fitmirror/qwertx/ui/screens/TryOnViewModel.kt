@@ -541,14 +541,6 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun generateTryOn(context: Context, onRequiresPaywall: () -> Unit, onNavigateToResult: () -> Unit) {
         val fullBody = _userPhotoUri.value ?: return
-        // Preview mode is a walkthrough: it collects the photo, the clothing and
-        // the measurements, then stops. Sending that to the API would bill a
-        // render for someone who has not bought a package yet.
-        if (isSellerTestMode) {
-            _uiState.value = TryOnUiState.Idle
-            onRequiresPaywall()
-            return
-        }
         viewModelScope.launch {
             _uiState.value = TryOnUiState.Processing()
             try {

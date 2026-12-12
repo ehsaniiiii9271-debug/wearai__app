@@ -717,9 +717,7 @@ fun HomeScreen(
 
 @Composable
 private fun SellerFreeTrialCard(
-    // Kept so the call site does not change. Previews no longer consume renders,
-    // so there is no counter left to display.
-    @Suppress("UNUSED_PARAMETER") remaining: Int,
+    remaining: Int,
     onStartBuyerTest: () -> Unit,
     onStartBusinessTest: () -> Unit
 ) {
@@ -729,10 +727,10 @@ private fun SellerFreeTrialCard(
         colors = CardDefaults.cardColors(containerColor = SuccessGreen.copy(alpha = 0.1f))
     ) {
         Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text = "Preview mode: see the whole flow", fontWeight = FontWeight.ExtraBold, color = SuccessGreen)
+            Text(text = "Preview: $remaining AI renders left", fontWeight = FontWeight.ExtraBold, color = SuccessGreen)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Walk through the buyer and seller experience exactly as it works. Images are generated only after you buy a package, so a preview costs you nothing.",
+                text = "Preview the full buyer flow and the seller experience. Each preview render is a real image, so use them on the photos you actually want to show.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -740,11 +738,12 @@ private fun SellerFreeTrialCard(
             Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = onStartBuyerTest,
+                enabled = remaining > 0,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("🧑 View Buyer Flow", fontWeight = FontWeight.Bold)
+                Text("🧑 Preview Buyer Flow", fontWeight = FontWeight.Bold)
             }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
@@ -755,7 +754,7 @@ private fun SellerFreeTrialCard(
             ) {
                 Icon(Icons.Default.Storefront, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("🏪 View Seller Dashboard", fontWeight = FontWeight.Bold)
+                Text("🏪 Preview Seller Dashboard", fontWeight = FontWeight.Bold)
             }
         }
     }

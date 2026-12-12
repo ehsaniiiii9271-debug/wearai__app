@@ -691,17 +691,6 @@
     if (!S.clothes.length) { toast('Please add at least one clothing photo!', 'err'); return; }
 
     const isBusinessFreeTrial = S.isSellerTestMode && S.freeTestRemaining > 0;
-
-    // Preview mode walks the flow; it does not render. Nothing leaves the
-    // browser, so a preview costs no credit and needs no API key -- and the
-    // buyer is told plainly why no picture appears.
-    if (S.isSellerTestMode) {
-      await alertBox('Preview only',
-        'This is the full flow: your photo, the clothing and the measurements are all collected. ' +
-        'No image is created in preview. After you buy a package this button generates the real try-on.');
-      return;
-    }
-
     if (isBusinessFreeTrial && S.clothes.length > FREE_TRIAL_MAX_CLOTHING) { navigate('paywall'); return; }
     if (!isBusinessFreeTrial && !canAccessFeatures() && S.freeTestRemaining <= 0) { navigate('paywall'); return; }
 
@@ -1256,10 +1245,10 @@
           '<p class="body-3 center" style="margin:4px 0 12px">Try the complete buyer flow and the seller dashboard, and get ' + TEST_PACK.codes + ' real referral codes to share with your customers. A low-cost way to test WearAI end to end.</p>' +
           '<button class="btn full green" id="hm-test-pack" style="text-transform:none;letter-spacing:0"' + (packBusy ? ' disabled' : '') + '>&#128176; ' +
           (packBusy ? 'Payment in progress&hellip;' : 'Get Test Pack &mdash; $' + TEST_PACK.price + ' (' + TEST_PACK.codes + ' Codes)') + '</button>' +
-          // The preview is a walkthrough, not a render, so it is never limited
-          // and never disabled -- there is nothing to run out of.
-          '<button class="btn outline full" id="hm-trial-buyer" style="margin-top:8px;text-transform:none;letter-spacing:0">&#129489; View Buyer Flow</button>' +
-          '<button class="btn outline full" id="hm-trial-biz" style="margin-top:8px;text-transform:none;letter-spacing:0;color:var(--success);border-color:var(--success)">&#127978; View Seller Dashboard</button>' +
+          // Preview renders are real: 3 of them, then the paywall. The counter
+          // is the only honest way to say that before the tap.
+          '<button class="btn outline full" id="hm-trial-buyer" style="margin-top:8px;text-transform:none;letter-spacing:0"' + (remaining <= 0 ? ' disabled' : '') + '>&#129489; Preview Buyer Flow (' + remaining + ' renders left)</button>' +
+          '<button class="btn outline full" id="hm-trial-biz" style="margin-top:8px;text-transform:none;letter-spacing:0;color:var(--success);border-color:var(--success)">&#127978; Preview Seller Dashboard</button>' +
           '</div>'
         : '') +
 
@@ -1371,10 +1360,8 @@
     const trialBuyer = $('#hm-trial-buyer');
     if (trialBuyer) trialBuyer.onclick = () => {
       if (!S.user || S.user.isAnonymous) { S.pendingFreeTrial = true; navigate('login'); return; }
-      // A preview is always available: it renders nothing, so there is no
-      // allowance to run down and no reason to gate it behind a pack.
-      startSellerFreeTest();
-      navigate('ai_try_on');
+      if (S.freeTestRemaining > 0) { startSellerFreeTest(); navigate('ai_try_on'); }
+      else { toast('Your preview renders are finished. Get the $' + TEST_PACK.price + ' Test Pack to continue.'); navigate('paywall'); }
     };
     const trialBiz = $('#hm-trial-biz');
     if (trialBiz) trialBiz.onclick = () => {
@@ -1764,7 +1751,7 @@
       '<div class="card" style="margin-top:20px">' +
       '<p class="title-md center">2&#65039;&#8419; Clothing Photos (up to ' + maxClothes + ')</p>' +
       '<p class="body-3 center" style="margin:4px 0 16px">' +
-      (S.isSellerTestMode ? 'Preview mode mirrors the real flow, including the 3-photo limit on the Test Pack.' : 'Add multiple items: shirt, hat, pants...') +
+      (S.isSellerTestMode ? 'Preview mode allows up to 3 clothing photos. Get the Test Pack for the full experience.' : 'Add multiple items: shirt, hat, pants...') +
       '</p>' +
       clothesSlotHtml(maxClothes) +
       '</div>' +
@@ -1777,7 +1764,6 @@
 
       '<div style="height:24px"></div>' +
       '<button class="btn full" id="at-generate"' + (S.photo && S.clothes.length ? '' : ' disabled') + '>&#127912; Generate Try-On</button>' +
-      (S.isSellerTestMode ? '<div class="card" style="margin-top:12px"><p class="body-3 center" style="margin:0">&#128274; Preview mode &mdash; no image is created here. After you buy a package, this button generates your real try-on.</p></div>' : '') +
       (S.result ? '<div class="card" style="margin-top:24px;padding:0;overflow:hidden"><img src="' + S.result + '" style="width:100%;display:block" alt="Result"></div>' : '') +
       '<p class="tiny muted center" style="margin:16px 0 0">&#128161; Tip: For best results, use clear, well-lit photos</p>' +
       '</div></div>'
