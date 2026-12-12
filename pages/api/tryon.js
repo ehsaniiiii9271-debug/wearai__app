@@ -129,11 +129,12 @@ class ApiError extends Error {
  * anything, so say which one it is and, for a key, what is wrong with it.
  * Only the shape of the key is inspected -- the value never leaves the server.
  */
-function keyProblemMessage(status) {
+function keyProblemMessage(status, model) {
+    const which = model ? ` (${model})` : '';
     if (status === 403) {
-        return 'AvalAI refused this model for your account (403). The key is fine, but the model ' +
-            'sits above your access level. Raise the level on chat.avalai.ir/platform, or use ' +
-            'gpt-image-2.5-sunburst.';
+        return `AvalAI refused this model${which} for your account (403). The key is fine, but the ` +
+            'model sits above your access level. Raise the level on chat.avalai.ir/platform, or ' +
+            'pick a model your level allows.';
     }
 
     const raw = String(process.env.avalai || '');
@@ -381,7 +382,7 @@ async function generateWithRetry({ key, images, prompt, uid, startedAt, model })
                 throw new ApiError(429, 'RATE_LIMIT', 'The image service is busy right now. Please try again in a minute.');
             }
             if (status === 401 || status === 403) {
-                throw new ApiError(503, 'PROVIDER_AUTH', keyProblemMessage(status), status);
+                throw new ApiError(503, 'PROVIDER_AUTH', keyProblemMessage(status, model), status);
             }
             throw new ApiError(502, 'PROVIDER_REJECTED', 'The image service could not process these photos.');
         }

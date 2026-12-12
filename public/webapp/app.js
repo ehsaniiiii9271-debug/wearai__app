@@ -279,6 +279,72 @@
     });
   }
 
+  // capture="environment" only means anything to a phone. Every desktop browser
+  // ignores it and opens the file dialog, which is why "Take a Photo" looked
+  // like a second gallery button. There we open the webcam ourselves.
+  function isMobileBrowser() {
+    return /Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(navigator.userAgent);
+  }
+
+  function captureFromWebcam() {
+    return new Promise((resolve) => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        resolve(null);
+        return;
+      }
+
+      let stream = null;
+      let settled = false;
+      const m = openModal(
+        '<h3 style="color:#fff;margin:0">Take a Photo</h3>' +
+        '<p class="body-3" style="color:rgba(255,255,255,.7);margin:6px 0 12px">Frame yourself, then tap Capture.</p>' +
+        '<div style="border-radius:12px;overflow:hidden;background:#000;min-height:200px">' +
+        '<video id="wc-video" autoplay playsinline muted style="width:100%;display:block;max-height:52vh;object-fit:cover;background:#000"></video>' +
+        '</div>' +
+        '<div class="actions"><button class="btn outline plain" id="wc-cancel">Cancel</button>' +
+        '<button class="btn" id="wc-shot" disabled>Capture</button></div>'
+      );
+      m.style.background = '#000';
+
+      const video = $('#wc-video', m);
+      const shot = $('#wc-shot', m);
+
+      const stopStream = () => {
+        if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      };
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        stopStream();
+        closeModal();
+        resolve(value);
+      };
+
+      $('#wc-cancel', m).onclick = () => finish(null);
+      // The backdrop click closes the modal on its own, so stop the camera here
+      // too -- otherwise the webcam light stays on after a dismissed dialog.
+      const backdrop = $('.modal-backdrop', modalEl);
+      if (backdrop) backdrop.addEventListener('click', stopStream);
+
+      shot.onclick = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth || 720;
+        canvas.height = video.videoHeight || 960;
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        finish(canvas.toDataURL('image/jpeg', 0.9));
+      };
+
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+        .then((s) => {
+          if (settled) { s.getTracks().forEach((t) => t.stop()); return; }
+          stream = s;
+          video.srcObject = s;
+          shot.disabled = false;
+        })
+        .catch(() => finish(null)); // no camera, or the user said no
+    });
+  }
+
   function downloadDataUrl(dataUrl, filename) {
     const a = document.createElement('a');
     a.href = dataUrl;
@@ -1535,8 +1601,28 @@
             'Please hold an AA battery (exactly 50.5 mm) or a 30 cm ruler (exactly 300 mm) in your hand, so that it is neither in front of nor behind your body, but aligned with your body. This allows AI to detect your body size based on the exact object size, which makes the clothing fit more realistically on you.');
           return;
         }
-        // capture="environment" opens the native camera straight away on iOS.
-        const file = await pickFile('image/*', action === 'camera' ? 'environment' : null);
+        // A phone gets the native camera through capture="environment". A
+        // desktop browser ignores that attribute, so it gets the webcam here,
+        // and the file picker only if there is no camera or it is refused.
+        if (action === 'camera') {
+          if (isMobileBrowser()) {
+            const file = await pickFile('image/*', 'environment');
+            if (!file) return;
+            S.photo = await readFileAsDataURL(file);
+          } else {
+            const shot = await captureFromWebcam();
+            if (shot) {
+              S.photo = shot;
+            } else {
+              const file = await pickFile('image/*');
+              if (!file) return;
+              S.photo = await readFileAsDataURL(file);
+            }
+          }
+          onChange();
+          return;
+        }
+        const file = await pickFile('image/*');
         if (!file) return;
         S.photo = await readFileAsDataURL(file);
         onChange();
