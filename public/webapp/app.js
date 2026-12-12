@@ -34,7 +34,10 @@
   const FREE_TRIAL_MAX_CLOTHING = 3;                       // FreeTrialPolicy
   const MAX_CLOTHING = 5;                                  // AITryOnScreen maxClothingPhotos
   const CODE_BATCH = 100;                                  // generate-code.js BATCH_SIZE
-  const CODE_MIN_CREDITS = 30;
+  // The $5 Test Pack grants only 5 credits. A 30-credit floor used to block
+  // those 5 codes from ever being minted. /api/generate-code already caps the
+  // batch at min(requested, credits, 100), so any positive balance works.
+  const CODE_MIN_CREDITS = 1;
 
   // HomeScreen.homeBusinessPlans / homeBulkPlans
   const BUSINESS_PLANS = [
@@ -51,6 +54,11 @@
     { id: 'bulk_1500', title: '1,500 Codes', price: '$1,500', amount: '1500' },
     { id: 'bulk_3000', title: '3,000 Codes', price: '$3,000', amount: '3000' }
   ];
+  // The old "Free Trial" card is now a paid Test Pack: $5 buys 5 real referral
+  // codes AND keeps the whole buyer/seller preview that the free card used to
+  // unlock. Same pack id must exist in /api and /api/admin-add-test-credits.
+  const TEST_PACK = { id: 'test_5', price: 5, codes: 5 };
+
   // PaywallScreen.businessPlans (titles come from strings.xml pack_*_title)
   const PAYWALL_PLANS = [
     { id: 'pack_1', title: 'Pack 1: 10 Codes', price: '$20' },
@@ -61,6 +69,7 @@
 
   // AdminHelper.getExpectedCreditsForPack
   const PACK_CREDITS = {
+    test_5: 5,
     pack_1: 20, pack_2: 40, pack_3: 70, pack_4: 120,
     bulk_300: 500, bulk_500: 1000, bulk_700: 1600,
     bulk_1000: 3000, bulk_1500: 5000, bulk_3000: 15000
@@ -592,17 +601,21 @@
   // deducts the credits atomically, so the balance is re-read, never written.
   async function generateReferralCodes() {
     if (!S.user) return;
-    if (!S.sellerProfile || S.sellerProfile.credits < CODE_MIN_CREDITS) {
-      S.referralMessage = 'At least 30 credits are required to generate a batch.';
+    const credits = (S.sellerProfile && Number(S.sellerProfile.credits)) || 0;
+    if (!S.sellerProfile || credits < CODE_MIN_CREDITS) {
+      S.referralMessage = 'Get the Test Pack to generate your referral codes.';
       paintSeller();
       return;
     }
     const token = await idToken();
     if (!token) { S.referralMessage = 'Could not verify seller account.'; paintSeller(); return; }
+    // Spend the exact balance, capped at the server's 100-code batch ceiling.
+    // A 5-credit Test Pack therefore mints exactly 5 real codes.
+    const batch = Math.min(credits, CODE_BATCH);
     S.busy = true;
     paintSeller();
     try {
-      const res = await postJSON('/api/generate-code', { count: CODE_BATCH }, { Authorization: 'Bearer ' + token });
+      const res = await postJSON('/api/generate-code', { count: batch }, { Authorization: 'Bearer ' + token });
       if (res && res.success && Array.isArray(res.codes)) {
         S.referralMessage = res.codes.length + ' referral codes generated.';
         S.sellerProfile = await fetchSellerProfile(S.user.uid, S.user.email || '');
@@ -667,16 +680,37 @@
     return parts.join(' ');
   }
 
+  // A paid API call sits behind this button. The server may wait up to 30s in
+  // its 429 backoff ladder, so the screen looks frozen long enough that people
+  // tap twice. One tap must mean exactly one image and exactly one credit.
+  let tryOnInFlight = false;
+
   async function generateTryOn(measurements) {
+    if (tryOnInFlight) return;
     if (!S.photo) { toast('Please upload your full body photo!', 'err'); return; }
     if (!S.clothes.length) { toast('Please add at least one clothing photo!', 'err'); return; }
 
     const isBusinessFreeTrial = S.isSellerTestMode && S.freeTestRemaining > 0;
+
+    // Preview mode walks the flow; it does not render. Nothing leaves the
+    // browser, so a preview costs no credit and needs no API key -- and the
+    // buyer is told plainly why no picture appears.
+    if (S.isSellerTestMode) {
+      await alertBox('Preview only',
+        'This is the full flow: your photo, the clothing and the measurements are all collected. ' +
+        'No image is created in preview. After you buy a package this button generates the real try-on.');
+      return;
+    }
+
     if (isBusinessFreeTrial && S.clothes.length > FREE_TRIAL_MAX_CLOTHING) { navigate('paywall'); return; }
     if (!isBusinessFreeTrial && !canAccessFeatures() && S.freeTestRemaining <= 0) { navigate('paywall'); return; }
 
+    tryOnInFlight = true;
     navigate('processing');
     try {
+      // Only the photos and the fit prompt cross the wire. Model, size,
+      // quality, count and format are server constants, and the server owns
+      // the credit balance -- the browser never writes freeUsesRemaining now.
       const body = {
         userPhotoBase64: await toJpegBase64(S.photo),
         clothingPhotosBase64: await Promise.all(S.clothes.map((c) => toJpegBase64(c))),
@@ -684,18 +718,36 @@
       };
       const token = await idToken();
       const res = await postJSON('/api/tryon', body, token ? { Authorization: 'Bearer ' + token } : {});
+
+      if (res && res.code === 'NO_CREDITS') {
+        syncQuotaFromServer(0);
+        await alertBox('Out of free images', res.error || 'Redeem a new code to continue.');
+        navigate('paywall');
+        return;
+      }
+      if (res && res.code === 'AUTH_REQUIRED') {
+        await alertBox('Session expired', 'Please sign in again to continue.');
+        navigate('login');
+        return;
+      }
       if (!res || !res.success || !res.imageBase64) {
         throw new Error((res && res.error) || 'AI failed to generate preview. Try again.');
       }
-      let dataUrl = 'data:image/jpeg;base64,' + res.imageBase64;
+
+      // AvalAI returns WebP; honour the declared MIME instead of assuming JPEG.
+      let dataUrl = 'data:' + (res.imageMime || 'image/jpeg') + ';base64,' + res.imageBase64;
       if (S.sellerPageId) dataUrl = await watermark(dataUrl, S.sellerPageId);
       S.result = dataUrl;
       if (isBusinessFreeTrial) consumeFreeTest();
-      else if (!isAdmin()) await consumeFreeUse();
+      // The credit was deducted on the server AFTER the image was generated.
+      // Mirror the authoritative balance locally instead of guessing it here.
+      syncQuotaFromServer(res.freeUsesRemaining);
       navigate('result');
     } catch (e) {
-      await alertBox('Generation failed', e.message || 'AI failed to generate preview. Try again.');
+      await alertBox('Generation failed', (e && e.message) || 'AI failed to generate preview. Try again.');
       navigate('ai_try_on');
+    } finally {
+      tryOnInFlight = false;
     }
   }
 
@@ -706,16 +758,13 @@
     if (S.freeTestRemaining <= 0) S.isSellerTestMode = false;
   }
 
-  async function consumeFreeUse() {
-    if (!S.user || !fbDb) return;
-    try {
-      const profile = await fetchUserProfile(S.user.uid);
-      if (profile && !profile.isSubscribed && Number(profile.freeUsesRemaining || 0) > 0) {
-        const next = Math.max(0, Number(profile.freeUsesRemaining) - 1);
-        await fbDb.collection('users').doc(S.user.uid).update({ freeUsesRemaining: next });
-        S.userProfile = Object.assign({}, profile, { freeUsesRemaining: next });
-      }
-    } catch (e) { /* non-fatal: the render already succeeded */ }
+  // Used to be consumeFreeUse(): the browser read its own balance and wrote
+  // `freeUsesRemaining - 1` back to Firestore. A user could simply skip that
+  // line, and with /api/tryon now deducting server-side it would double-charge
+  // everyone. The route is the only writer; this only mirrors its answer.
+  function syncQuotaFromServer(remaining) {
+    if (typeof remaining !== 'number' || !Number.isFinite(remaining)) return;
+    S.userProfile = Object.assign({}, S.userProfile || {}, { freeUsesRemaining: remaining });
   }
 
   // TryOnViewModel.applyWatermark — "WearAI" + "@pageId" bottom-right.
@@ -831,6 +880,12 @@
           await ensurePublicKey(orderId);
           S.isSellerTestMode = false;
           S.isSellerPreview = false;
+          // Bring the granted credits into the UI immediately; the Test Pack's
+          // 5 credits must be visible (and spendable) without a manual reload.
+          if (S.user) {
+            S.sellerProfile = await fetchSellerProfile(S.user.uid, S.user.email || '');
+            cacheSellerProfile(S.sellerProfile);
+          }
           S.payment = { state: 'success' };
           render();
         }
@@ -976,7 +1031,7 @@
         '<div class="screen-body narrow">' +
         '<p class="eyebrow">Login / Signup</p>' +
         '<h1 class="headline center" style="margin-top:12px">Unlock Your Style</h1>' +
-        '<p class="body-2 center" style="margin-top:8px">Log in or sign up to access your free trial and explore limitless virtual style customization.</p>' +
+        '<p class="body-2 center" style="margin-top:8px">Log in or sign up to test WearAI and explore virtual style customization.</p>' +
         '<div class="tabs" style="margin:28px 0 24px">' +
         '<button class="tab" data-mode="login" aria-selected="' + (state.mode === 'login') + '">Log In</button>' +
         '<button class="tab" data-mode="signup" aria-selected="' + (state.mode === 'signup') + '">Sign Up</button>' +
@@ -1087,8 +1142,8 @@
     return (e && e.message) || 'Something went wrong. Please try again.';
   }
 
-  // NavGraph's signup onLoginSuccess chain: pending admin credits, then pending
-  // free trial, then a pending pack purchase, then a pending referral code.
+  // NavGraph's signup onLoginSuccess chain: pending admin credits, then a
+  // pending app preview, then a pending pack purchase, then a referral code.
   async function afterLogin(pendingToken, body) {
     S.userProfile = await fetchUserProfile(S.user.uid);
     if (pendingToken && body && (body.height || body.chest || body.waist || body.hip)) {
@@ -1158,6 +1213,9 @@
     const selectedPlan = plans[planIndex];
     const expectedCredits = PACK_CREDITS[selectedPlan.id] || 0;
     const remaining = S.freeTestRemaining;
+    // While a payment is being created/awaited, a second click would open a
+    // second NOWPayments order for the same pack.
+    const packBusy = !!S.payment && ['creating', 'waiting', 'success'].includes(S.payment.state);
 
     setScreen(
       '<div class="screen">' +
@@ -1194,10 +1252,14 @@
       // code" and nothing else.
       (S.homeTab === 1
         ? '<div class="card info-green" style="margin-top:12px">' +
-          '<p class="center bold success" style="margin:0">Free Trial: ' + remaining + ' AI renders left</p>' +
-          '<p class="body-3 center" style="margin:4px 0 12px">Test the full buyer flow and seller experience without a code referral, then upgrade when you want to keep creating.</p>' +
-          '<button class="btn full green" id="hm-trial-buyer" style="text-transform:none;letter-spacing:0"' + (remaining <= 0 ? ' disabled' : '') + '>&#129489; Start Free Test (Buyer)</button>' +
-          '<button class="btn outline full" id="hm-trial-biz" style="margin-top:8px;text-transform:none;letter-spacing:0;color:var(--success);border-color:var(--success)">&#127978; Start Free Test (For Business)</button>' +
+          '<p class="center bold success" style="margin:0">Test Pack &mdash; $' + TEST_PACK.price + ' &middot; ' + TEST_PACK.codes + ' Codes</p>' +
+          '<p class="body-3 center" style="margin:4px 0 12px">Try the complete buyer flow and the seller dashboard, and get ' + TEST_PACK.codes + ' real referral codes to share with your customers. A low-cost way to test WearAI end to end.</p>' +
+          '<button class="btn full green" id="hm-test-pack" style="text-transform:none;letter-spacing:0"' + (packBusy ? ' disabled' : '') + '>&#128176; ' +
+          (packBusy ? 'Payment in progress&hellip;' : 'Get Test Pack &mdash; $' + TEST_PACK.price + ' (' + TEST_PACK.codes + ' Codes)') + '</button>' +
+          // The preview is a walkthrough, not a render, so it is never limited
+          // and never disabled -- there is nothing to run out of.
+          '<button class="btn outline full" id="hm-trial-buyer" style="margin-top:8px;text-transform:none;letter-spacing:0">&#129489; View Buyer Flow</button>' +
+          '<button class="btn outline full" id="hm-trial-biz" style="margin-top:8px;text-transform:none;letter-spacing:0;color:var(--success);border-color:var(--success)">&#127978; View Seller Dashboard</button>' +
           '</div>'
         : '') +
 
@@ -1294,11 +1356,25 @@
     if (retryPay) retryPay.onclick = resetPayment;
     bindPayButtons();
 
+    // Paid Test Pack: real NOWPayments checkout -> 5 credits -> 5 real codes.
+    // Not logged in yet? afterLogin() resumes the purchase via pendingPack.
+    const testPack = $('#hm-test-pack');
+    if (testPack) testPack.onclick = () => {
+      if (!S.user || S.user.isAnonymous) {
+        S.pendingPack = { packId: TEST_PACK.id, amount: String(TEST_PACK.price) };
+        navigate('login');
+        return;
+      }
+      if (S.payment && ['creating', 'waiting', 'success'].includes(S.payment.state)) return;
+      createPayment(String(TEST_PACK.price), TEST_PACK.id);
+    };
     const trialBuyer = $('#hm-trial-buyer');
     if (trialBuyer) trialBuyer.onclick = () => {
       if (!S.user || S.user.isAnonymous) { S.pendingFreeTrial = true; navigate('login'); return; }
-      if (S.freeTestRemaining > 0) { startSellerFreeTest(); navigate('ai_try_on'); }
-      else { toast('Your free test is finished. Buy a pack to continue.'); navigate('paywall'); }
+      // A preview is always available: it renders nothing, so there is no
+      // allowance to run down and no reason to gate it behind a pack.
+      startSellerFreeTest();
+      navigate('ai_try_on');
     };
     const trialBiz = $('#hm-trial-biz');
     if (trialBiz) trialBiz.onclick = () => {
@@ -1688,7 +1764,7 @@
       '<div class="card" style="margin-top:20px">' +
       '<p class="title-md center">2&#65039;&#8419; Clothing Photos (up to ' + maxClothes + ')</p>' +
       '<p class="body-3 center" style="margin:4px 0 16px">' +
-      (S.isSellerTestMode ? 'Free trial allows up to 3 clothing photos. After that, you must buy a pack.' : 'Add multiple items: shirt, hat, pants...') +
+      (S.isSellerTestMode ? 'Preview mode mirrors the real flow, including the 3-photo limit on the Test Pack.' : 'Add multiple items: shirt, hat, pants...') +
       '</p>' +
       clothesSlotHtml(maxClothes) +
       '</div>' +
@@ -1701,6 +1777,7 @@
 
       '<div style="height:24px"></div>' +
       '<button class="btn full" id="at-generate"' + (S.photo && S.clothes.length ? '' : ' disabled') + '>&#127912; Generate Try-On</button>' +
+      (S.isSellerTestMode ? '<div class="card" style="margin-top:12px"><p class="body-3 center" style="margin:0">&#128274; Preview mode &mdash; no image is created here. After you buy a package, this button generates your real try-on.</p></div>' : '') +
       (S.result ? '<div class="card" style="margin-top:24px;padding:0;overflow:hidden"><img src="' + S.result + '" style="width:100%;display:block" alt="Result"></div>' : '') +
       '<p class="tiny muted center" style="margin:16px 0 0">&#128161; Tip: For best results, use clear, well-lit photos</p>' +
       '</div></div>'
@@ -1851,7 +1928,7 @@
           (S.referralMessage ? '<p class="tiny ' + (/success/i.test(S.referralMessage) ? 'success' : 'error') + ' center" style="margin:8px 0 0">' + esc(S.referralMessage) + '</p>' : '') +
           '</div>'
         : '') +
-      '<button class="text-btn plain full" id="pw-close" style="margin-top:16px">NOT NOW, KEEP FREE ACCESS</button>' +
+      '<button class="text-btn plain full" id="pw-close" style="margin-top:16px">NOT NOW, BACK TO APP</button>' +
       '</div></div>'
     );
 
@@ -2088,6 +2165,7 @@
   function paintSeller() {
     const credits = (S.sellerProfile && S.sellerProfile.credits) || 0;
     const canGenerate = credits >= CODE_MIN_CREDITS;
+    const batchSize = Math.min(credits, CODE_BATCH);
 
     setScreen(
       '<div class="screen">' + topbar({ left: backBtn('home'), small: true, title: 'Seller Dashboard' }) +
@@ -2100,7 +2178,7 @@
       '<button class="tab" data-dtab="0" aria-selected="' + (S.dashboardTab === 0) + '">Overview</button>' +
       '<button class="tab" data-dtab="1" aria-selected="' + (S.dashboardTab === 1) + '">My Customers</button>' +
       '</div>' +
-      (S.dashboardTab === 0 ? overviewHtml(credits, canGenerate) : customersHtml()) +
+      (S.dashboardTab === 0 ? overviewHtml(credits, canGenerate, batchSize) : customersHtml()) +
       '<div style="height:40px"></div>' +
       '</div></div>'
     );
@@ -2201,7 +2279,7 @@
     });
   }
 
-  function overviewHtml(credits, canGenerate) {
+  function overviewHtml(credits, canGenerate, batchSize) {
     return '<div style="margin-top:16px">' +
       '<div class="row gap-sm">' +
       '<select class="select" id="sd-platform" style="max-width:150px;min-height:52px">' +
@@ -2212,12 +2290,11 @@
       '</div>' +
       '<button class="btn full sm" id="sd-save-id" style="margin-top:12px;text-transform:none;letter-spacing:0">Save ID - Displayed at bottom of photo</button>' +
       '<button class="btn full sm" id="sd-generate" style="margin-top:16px;background:var(--secondary);color:var(--on-gold)"' + (canGenerate && !S.busy ? '' : ' disabled') + '>' +
-      (S.busy ? 'GENERATING 30 CODES&hellip;' : 'GENERATE 30 CODES (' + credits + ' CREDITS)') + '</button>' +
+      (S.busy ? 'GENERATING ' + batchSize + ' CODES&hellip;'
+        : 'GENERATE ' + batchSize + ' CODES (' + batchSize + ' CREDITS)') + '</button>' +
       (!canGenerate
         ? '<p class="body-3 bold error" style="margin-top:6px">' +
-          (credits >= 1 && credits < CODE_MIN_CREDITS
-            ? 'At least 30 credits are required to generate a batch.'
-            : (S.isSellerTestMode ? 'Free test mode: referral codes are disabled. Buy a pack to generate codes.' : 'To receive referral codes, you must buy a pack.')) + '</p>'
+          (S.isSellerTestMode ? 'Preview mode: get the Test Pack to generate real codes.' : 'Get the Test Pack to generate your referral codes.') + '</p>'
         : '') +
       '<button class="btn outline full sm" id="sd-scan" style="margin-top:12px;text-transform:none;letter-spacing:0">&#128247; SCAN SIZE</button>' +
       '<button class="btn outline full sm" id="sd-tag" style="margin-top:10px;text-transform:none;letter-spacing:0">&#127991; ADD MODEL SIZE TO PHOTO</button>' +

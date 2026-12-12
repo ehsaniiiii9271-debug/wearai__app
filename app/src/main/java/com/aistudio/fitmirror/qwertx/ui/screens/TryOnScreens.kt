@@ -453,6 +453,23 @@ fun TryOnStep2Screen(viewModel: TryOnViewModel, onGenerate: () -> Unit, onBack: 
                 enabled = clothingUris.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Same promise as the single-screen flow: in preview nothing is
+            // rendered, and the buyer is told so right under the button.
+            if (viewModel.isSellerTestMode) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Text(
+                        text = "🔒 Preview mode — no image is created here. After you buy a package, this button generates your real try-on.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
         }
     }
 }

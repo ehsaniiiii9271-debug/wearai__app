@@ -5,6 +5,7 @@ const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
 // email in the source is readable by anyone who decompiles the APK or opens
 // DevTools, and it puts the owner's address in every copy of the app.
 const PACK_CREDITS = {
+    test_5: 5, // $5 Test Pack -- admin preview must grant the same 5 codes
     pack_1: 20,
     pack_2: 40,
     pack_3: 70,

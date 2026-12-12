@@ -14,7 +14,11 @@ if (!admin.apps.length) {
 }
 
 // ۱ دلار = ۱ کد
+// test_5 is the paid app Test Pack: $5 buys exactly 5 referral codes, plus the
+// full buyer/seller preview already built into the web app. It is deliberately
+// NOT free -- a brand pays before it can hand real codes to its customers.
 const PACK_CREDITS = {
+    test_5: 5,
     pack_1: 20, pack_2: 40, pack_3: 70, pack_4: 120,
     bulk_300: 300, bulk_500: 500, bulk_700: 700,
     bulk_1000: 1000, bulk_1500: 1500, bulk_3000: 3000

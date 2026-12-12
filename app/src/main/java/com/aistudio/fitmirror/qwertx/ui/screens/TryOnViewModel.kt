@@ -541,6 +541,14 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun generateTryOn(context: Context, onRequiresPaywall: () -> Unit, onNavigateToResult: () -> Unit) {
         val fullBody = _userPhotoUri.value ?: return
+        // Preview mode is a walkthrough: it collects the photo, the clothing and
+        // the measurements, then stops. Sending that to the API would bill a
+        // render for someone who has not bought a package yet.
+        if (isSellerTestMode) {
+            _uiState.value = TryOnUiState.Idle
+            onRequiresPaywall()
+            return
+        }
         viewModelScope.launch {
             _uiState.value = TryOnUiState.Processing()
             try {
@@ -567,16 +575,17 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
                 if (result != null) {
                     if (isSellerTestMode && _sellerFreeTestRemaining.value > 0) {
                         consumeSellerFreeTest()
-                    } else if (!AppConfig.IS_TEST_MODE && !_isSubscribed.value && _sellerFreeTestRemaining.value > 0) {
-                        val uid = auth.currentUser?.uid
-                        if (uid != null) {
-                            val profile = userRepository.getUserProfile(uid)
-                            if (profile != null) {
-                                val newUses = (profile.freeUsesRemaining - 1).coerceAtLeast(0)
-                                userRepository.createUserProfile(profile.copy(freeUsesRemaining = newUses))
-                                _freeUsesRemaining.value = newUses
-                            }
-                        }
+                    }
+                    // /api/tryon now checks the allowance before calling AvalAI and
+                    // deducts the credit server-side only after the image exists.
+                    // This client must NOT write freeUsesRemaining any more, or
+                    // every generated image costs the buyer two of their ten.
+                    // Read the authoritative balance back so the local paywall
+                    // gate stays in sync; nothing here moves money.
+                    val uid = auth.currentUser?.uid
+                    if (uid != null) {
+                        val profile = userRepository.getUserProfile(uid)
+                        if (profile != null) _freeUsesRemaining.value = profile.freeUsesRemaining
                     }
                     // A buyer who arrived through a seller's link should get that
                     // seller's handle on the result, not just buyers who opened a
@@ -704,19 +713,10 @@ class TryOnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetPaymentState() { _paymentUiState.value = PaymentUiState.Idle }
 
-    fun consumeFreeUse() {
-        val uid = auth.currentUser?.uid
-        if (uid != null && !_isSubscribed.value && _freeUsesRemaining.value > 0) {
-            viewModelScope.launch {
-                val profile = userRepository.getUserProfile(uid)
-                if (profile != null) {
-                    val updatedProfile = profile.copy(freeUsesRemaining = (profile.freeUsesRemaining - 1).coerceAtLeast(0))
-                    userRepository.createUserProfile(updatedProfile)
-                    _freeUsesRemaining.value = updatedProfile.freeUsesRemaining
-                }
-            }
-        }
-    }
+    // consumeFreeUse() used to live here. It is gone on purpose: the credit
+    // balance is server-owned now (/api/tryon), and a second writer in the APK
+    // would charge the buyer twice for one image. Any local state that needs
+    // the balance should read it from Firestore, not decrement it.
 
     fun saveInstagramPageId(pageId: String) {
         val uid = auth.currentUser?.uid ?: return

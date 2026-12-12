@@ -57,6 +57,15 @@ function renderShell(body) {
   .or::before,.or::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.12)}
   #google{width:100%;height:52px;border-radius:16px;background:#232329;color:#F5F1E8;border:1px solid #6B6B70;
           font-size:15px;font-weight:700;cursor:pointer}
+  .lang-row{display:flex;justify-content:flex-end;margin:0 0 8px}
+  #lang{background:#232329;color:#F5F1E8;border:1px solid #6B6B70;border-radius:12px;
+        padding:6px 10px;font-size:12px;cursor:pointer}
+  .apps{display:flex;flex-direction:column;gap:10px;margin:18px 0 0}
+  .app-btn{display:block;text-align:center;text-decoration:none;border-radius:999px;
+           padding:15px 16px;font-size:15px;font-weight:700;letter-spacing:.3px}
+  .app-btn.primary{background:linear-gradient(90deg,#E8C766,#D4AF37,#B8860B);color:#1A1300}
+  .app-btn.secondary{background:#232329;color:#F5F1E8;border:1px solid #6B6B70}
+  .apps-hint{color:#B8B3A7;font-size:12px;line-height:1.5;text-align:center;margin:10px 0 0}
   .code{margin-top:18px;background:#FFFFFF;color:#0D0D0F;border:2px solid #D4AF37;border-radius:16px;
         padding:18px 14px;text-align:center;font-size:26px;font-weight:800;letter-spacing:.12em;word-break:break-all}
   .hint{margin-top:14px;font-size:13px;line-height:1.5;color:#B8B3A7;text-align:center}
@@ -87,54 +96,75 @@ function renderShell(body) {
 function renderForm({ sellerName, publicKey }) {
     const name = escapeHtml(sellerName || 'this seller');
     return renderShell(`
-    <h1>Get your referral code</h1>
-    <p class="sub">${name} is giving you one free WearAI code. Sign in and it will appear here.</p>
+    <div class="lang-row">
+      <select id="lang" aria-label="Language">
+        <option value="en">English</option>
+        <option value="fa">فارسی</option>
+        <option value="ar">العربية</option>
+        <option value="tr">Türkçe</option>
+        <option value="de">Deutsch</option>
+        <option value="es">Español</option>
+        <option value="fr">Français</option>
+      </select>
+    </div>
+
+    <h1 data-i18n="title">Get your referral code</h1>
+    <p class="sub" id="subline">${name} is giving you one free WearAI code. Sign in and it will appear here.</p>
 
     <div id="step-auth">
       <div class="tabs" role="tablist">
-        <button class="tab" id="tab-login" role="tab" aria-selected="true">Log In</button>
-        <button class="tab" id="tab-signup" role="tab" aria-selected="false">Sign Up</button>
+        <button class="tab" id="tab-login" role="tab" aria-selected="true" data-i18n="tabLogin">Log In</button>
+        <button class="tab" id="tab-signup" role="tab" aria-selected="false" data-i18n="tabSignup">Sign Up</button>
       </div>
 
       <div class="field" id="name-field" hidden>
-        <label for="name">Full Name</label>
+        <label for="name" data-i18n="labelName">Full Name</label>
         <input id="name" type="text" autocomplete="name" placeholder="Full Name" />
       </div>
 
       <div class="field">
-        <label for="email">Email</label>
+        <label for="email" data-i18n="labelEmail">Email</label>
         <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" />
       </div>
 
       <div class="field">
-        <label for="password">Password</label>
+        <label for="password" data-i18n="labelPassword">Password</label>
         <div class="pw">
           <input id="password" type="password" autocomplete="current-password" placeholder="Password" />
           <button id="eye" type="button" aria-label="Show password">&#128584;</button>
         </div>
       </div>
 
-      <button id="submit">Log In</button>
-      <button id="toggle" type="button">Don't have an account? Sign Up</button>
+      <button id="submit" data-i18n="btnLogin">Log In</button>
+      <button id="toggle" type="button" data-i18n="toggleToSignup">Don't have an account? Sign Up</button>
 
-      <div class="or">OR</div>
-      <button id="google" type="button">Sign in with Google</button>
+      <div class="or" data-i18n="or">OR</div>
+      <button id="google" type="button" data-i18n="google">Sign in with Google</button>
     </div>
 
     <div id="step-code" hidden>
-      <p class="hint">Signed in as <strong id="who"></strong></p>
+      <p class="hint"><span data-i18n="signedInAs">Signed in as</span> <strong id="who"></strong></p>
       <div class="code" id="codeValue"></div>
-      <button id="copy">Copy code</button>
-      <p class="hint" id="code-hint">Open WearAI, then enter this code to unlock your free try-on.</p>
-      <button id="signout" type="button">Not you? Sign out</button>
+      <button id="copy" data-i18n="copy">Copy code</button>
+      <p class="hint" id="code-hint" data-i18n="codeHint">Open WearAI, then enter this code to unlock your free try-on.</p>
+
+      <!-- No iOS build exists, so the web app is how an iPhone user spends the
+           code. Android users get the APK. -->
+      <div class="apps">
+        <a class="app-btn primary" id="open-web" href="/" data-i18n="openWeb">Open the Web App</a>
+        <a class="app-btn secondary" id="get-apk" href="/wearai.v.1.4.apk" download data-i18n="getApk">Download Android App</a>
+      </div>
+      <p class="apps-hint" data-i18n="appsHint">On iPhone or desktop? Use the web app. On Android? Install the app.</p>
+
+      <button id="signout" type="button" data-i18n="signout">Not you? Sign out</button>
     </div>
 
     <div id="out" class="msg" role="status" aria-live="polite"></div>
 
     <ol class="steps">
-      <li>Log in or create an account</li>
-      <li>Your code appears straight away</li>
-      <li>Paste it into WearAI</li>
+      <li data-i18n="step1">Log in or create an account</li>
+      <li data-i18n="step2">Your code appears straight away</li>
+      <li data-i18n="step3">Paste it into WearAI</li>
     </ol>
     <script>
       (function () {

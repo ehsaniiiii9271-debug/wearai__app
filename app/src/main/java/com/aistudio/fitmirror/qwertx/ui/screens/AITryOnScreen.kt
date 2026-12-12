@@ -120,6 +120,8 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
     var showImagePreviewDialog by remember { mutableStateOf(false) }
     var lassoSourceUri by remember { mutableStateOf<Uri?>(null) }
     var showLassoDialog by remember { mutableStateOf(false) }
+    // Shown when someone taps Generate while still in the preview walkthrough.
+    var showPreviewLockedDialog by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
 
@@ -431,6 +433,10 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                 onClick = {
                     if (fullBodyPhotoUri == null) { errorMessage = "Please upload your full body photo!"; return@Button }
                     if (clothingPhotoUris.isEmpty()) { errorMessage = "Please add at least one clothing photo!"; return@Button }
+                    // Preview mode walks through the whole flow without rendering.
+                    // Nothing reaches the backend, so a preview costs no credit and
+                    // needs no API key. The buyer is told when the render unlocks.
+                    if (viewModel.isSellerTestMode) { showPreviewLockedDialog = true; return@Button }
                     scope.launch {
                         isGenerating = true
                         errorMessage = null
@@ -510,6 +516,42 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                 } else {
                     Text("🎨 Generate Try-On", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
+            }
+
+            // The preview is a walkthrough, so the button above is real but the
+            // render is not. Saying so here, under the button, is what stops the
+            // "I clicked it and nothing happened" support message.
+            if (viewModel.isSellerTestMode) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "🔒 Preview mode — no image is created here. After you buy a package, this button generates your real try-on.",
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
+            if (showPreviewLockedDialog) {
+                AlertDialog(
+                    onDismissRequest = { showPreviewLockedDialog = false },
+                    title = { Text("Image unlocks with a package") },
+                    text = {
+                        Text(
+                            "You are previewing the full flow: your photo, the clothing and the " +
+                                "measurements are all collected, but nothing is generated yet. " +
+                                "After you buy a package this button creates the real try-on image."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showPreviewLockedDialog = false }) { Text("Got it") }
+                    }
+                )
             }
 
             val resultBase64 = generatedImageBase64

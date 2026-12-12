@@ -717,7 +717,9 @@ fun HomeScreen(
 
 @Composable
 private fun SellerFreeTrialCard(
-    remaining: Int,
+    // Kept so the call site does not change. Previews no longer consume renders,
+    // so there is no counter left to display.
+    @Suppress("UNUSED_PARAMETER") remaining: Int,
     onStartBuyerTest: () -> Unit,
     onStartBusinessTest: () -> Unit
 ) {
@@ -727,10 +729,10 @@ private fun SellerFreeTrialCard(
         colors = CardDefaults.cardColors(containerColor = SuccessGreen.copy(alpha = 0.1f))
     ) {
         Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text = "Free Trial: $remaining AI renders left", fontWeight = FontWeight.ExtraBold, color = SuccessGreen)
+            Text(text = "Preview mode: see the whole flow", fontWeight = FontWeight.ExtraBold, color = SuccessGreen)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Test the full buyer flow and seller experience without a code referral, then upgrade when you want to keep creating.",
+                text = "Walk through the buyer and seller experience exactly as it works. Images are generated only after you buy a package, so a preview costs you nothing.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -738,12 +740,11 @@ private fun SellerFreeTrialCard(
             Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = onStartBuyerTest,
-                enabled = remaining > 0,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("🧑 Start Free Test (Buyer)", fontWeight = FontWeight.Bold)
+                Text("🧑 View Buyer Flow", fontWeight = FontWeight.Bold)
             }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
@@ -754,7 +755,7 @@ private fun SellerFreeTrialCard(
             ) {
                 Icon(Icons.Default.Storefront, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("🏪 Start Free Test (For Business)", fontWeight = FontWeight.Bold)
+                Text("🏪 View Seller Dashboard", fontWeight = FontWeight.Bold)
             }
         }
     }

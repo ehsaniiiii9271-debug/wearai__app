@@ -1,28 +1,93 @@
-const { verifyFirebaseRequest } = require('../../lib/supabase');
+import sharp from 'sharp';
+import { admin, verifyFirebaseRequest } from '../../lib/supabase';
 
 /**
- * Virtual try-on through WaveSpeed.
+ * Virtual try-on via AvalAI (OpenAI-SDK compatible).
  *
- * Was BRIA ($0.04/run), now GPT Image 2.5 ($0.024/run). Side by side on the same
- * two photos, GPT kept the pose, background and hands exactly and reproduced the
- * garment's buttons and print more faithfully -- and costs 40% less. BRIA stays
- * mentioned because it was the licensed-commercial choice that replaced the old
- * free Hugging Face Space; it is the fallback if this model regresses.
+ * VERIFIED LIVE against api.avalai.ir on 2026-11-07 with gpt-image-2.5-sunburst:
+ *   - POST /v1/images/edits with a JSON body (images:[{image_url:...}]) returns
+ *     HTTP 400 "invalid_request" for every variant we tried (JPEG, PNG,
+ *     singular `image`, array `images`, with/without format params).
+ *   - The SAME call as multipart/form-data returns HTTP 200. So this route uses
+ *     multipart with `image[]` file parts, even though the docs say JSON works.
+ *   - The response comes back as data[0].url (a signed download URL), NOT
+ *     b64_json, and `output_format=webp` is silently ignored: the file is PNG.
+ *     We therefore transcode to WebP here with `sharp` before replying.
  *
- * Contract is unchanged from the old one, so neither client cares:
+ * The request/response contract is unchanged from the WaveSpeed version, so
+ * the shipped Android APK and the web app keep working:
  *   request  { userPhotoBase64, clothingPhotosBase64: [string], prompt? }
- *   response { success, imageBase64, resultUrl }
+ *   response { success, imageBase64, resultUrl, imageMime, freeUsesRemaining }
  *
- * WaveSpeed is asynchronous -- submit, then poll. This function is allowed 60s
- * and the model finishes in roughly 15-25s, so it waits inline.
+ * Money and cost live on this side of the wire. Nothing in req.body can change
+ * the model, resolution, quality, count or output format, and the credit is
+ * only written after the image bytes are actually in hand.
  */
 
-const WAVESPEED_BASE = 'https://api.wavespeed.ai/api/v3';
-const MODEL = 'openai/gpt-image-2.5-sunburst/edit';
+/* -------------------------------------------------------------------------- */
+/* 1. Provider                                                                 */
+/* -------------------------------------------------------------------------- */
 
-// Leave headroom under the 60s function limit: the download still has to happen.
-const DEADLINE_MS = 48000;
-const POLL_INTERVAL_MS = 2000;
+const AVALAI_BASE_URL = 'https://api.avalai.ir/v1';
+const AVALAI_EDITS_URL = `${AVALAI_BASE_URL}/images/edits`;
+const UPLOAD_FIELD = 'image[]'; // confirmed live: accepts 2+ reference photos
+
+// Swap this one line to move models (e.g. 'gpt-image-2.6-flare' once the
+// account has it, or 'gpt-image-2.5-flare' for faster/cheaper drafts).
+// Sunburst is AvalAI's *professional editing* model: it holds reference faces,
+// poses and garment details better than Flare. That is exactly what a try-on
+// lives on, so it is the better model for this app despite being slower.
+const MODEL = 'gpt-image-2.5-sunburst';
+
+/* -------------------------------------------------------------------------- */
+/* 2. Cost control -- server-side only, never read from the client              */
+/* -------------------------------------------------------------------------- */
+
+const IMAGE_SIZE = '1024x1024'; // no 4K: output tokens scale with resolution
+// Measured live 2026-11-07 (estimated_cost.unit, USD per image):
+//   quality=low    -> 196 output tokens -> $0.00645  (0.645 cents)
+//   quality=medium -> 1756 output tokens -> $0.05330 (5.33 cents)
+// `medium` is currently billed at the `high` tier by this route. Switching to
+// `low` cuts the AI bill ~8x; verify try-on detail quality on real photos first.
+const IMAGE_QUALITY = 'medium'; // low/medium only; never high/xhigh/max
+const IMAGE_COUNT = 1;
+const OUTPUT_FORMAT = 'webp'; // enforced locally with sharp (provider ignores it)
+const OUTPUT_COMPRESSION = 80;
+const FREE_USES_PER_CODE = 10; // mirrors FREE_USES_PER_CODE in redeem-code.js
+
+/* -------------------------------------------------------------------------- */
+/* 3. Rate limits / serverless time budget                                      */
+/* -------------------------------------------------------------------------- */
+
+const RETRYABLE_STATUS = new Set([429, 503]);
+const MAX_RETRIES = 4; // 5 attempts total: 2s, 4s, 8s, 16s (+ jitter)
+const BASE_BACKOFF_MS = 2000;
+const MAX_BACKOFF_MS = 16000;
+const JITTER_MS = 750;
+const RETRY_BUDGET_MS = 38000; // never let backoff eat the whole invocation
+// Sunburst took 46s in the live test. A single attempt therefore needs nearly
+// the whole 60s function; the retry ladder only helps when 429s arrive fast.
+const ATTEMPT_TIMEOUT_MS = 55000;
+const FUNCTION_DEADLINE_MS = 58000; // leave ~2s to serialize and send the reply
+const MIN_ATTEMPT_BUDGET_MS = 12000;
+
+/* -------------------------------------------------------------------------- */
+/* 4. Input limits                                                             */
+/* -------------------------------------------------------------------------- */
+
+const MAX_INPUT_IMAGES = 6; // 1 person + the app's 5 garments
+const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
+const MAX_PROMPT_CHARS = 1200;
+
+// Next.js 16 Pages Router reads BOTH of these statically. `maxDuration` is the
+// Vercel function limit; `config.api.bodyParser` raises the 1 MB default so a
+// person photo + five JPEG garments actually fit in the JSON body.
+export const maxDuration = 60;
+export const config = {
+    maxDuration: 60,
+    api: { bodyParser: { sizeLimit: '8mb' } }
+};
 
 const DEFAULT_PROMPT =
     'Dress the person in the garments exactly as shown, at their real length — full-length ' +
@@ -30,118 +95,384 @@ const DEFAULT_PROMPT =
     'into shorts. Keep the person\'s face, hair, body position, pose, hands, background and ' +
     'camera angle exactly as in the first image. Only the clothing changes.';
 
+class ApiError extends Error {
+    constructor(status, code, message) {
+        super(message);
+        this.status = status;
+        this.code = code;
+    }
+}
+
 function apiKey() {
-    return (process.env.wavespeed || process.env.WAVESPEED_API_KEY || '').trim();
+    // Deliberately lowercase, matching the name in Vercel. No fallback to an
+    // uppercase alias: a missing key must fail loudly, not silently pick up a
+    // different (possibly someone else's) credential.
+    return String(process.env.avalai || '').trim();
 }
 
-function asDataUrl(value) {
-    const raw = String(value || '');
+function asImageUrl(value) {
+    const raw = String(value || '').trim();
     if (!raw) return '';
-    // WaveSpeed takes either form. A URL must be passed through untouched --
-    // wrapping it as base64 produces 'data:image/png;base64,https://...', which
-    // it rejects with a message about the reference not being a URL or base64.
-    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
-    if (raw.startsWith('data:')) return raw;
-    // Assume PNG when the client sent a bare base64 string.
-    return `data:image/png;base64,${raw}`;
+    // Preserve URLs and data URLs byte-for-byte. Wrapping either in a fake
+    // base64 data URL is what made the old provider reject reference photos.
+    if (/^https?:\/\//i.test(raw) || raw.startsWith('data:')) return raw;
+    // Both clients send bare JPEG base64 (Android: quality 80, web: quality 80).
+    return `data:image/jpeg;base64,${raw}`;
 }
 
-async function submit(key, images, prompt) {
-    const response = await fetch(`${WAVESPEED_BASE}/${MODEL}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-        body: JSON.stringify({ prompt, images })
-    });
-
-    const text = await response.text();
-    if (!response.ok) {
-        throw new Error(`WaveSpeed rejected the task (${response.status}): ${text.slice(0, 200)}`);
-    }
-    const payload = JSON.parse(text);
-    const id = payload?.data?.id;
-    if (!id) throw new Error('WaveSpeed did not return a task id.');
-    return id;
-}
-
-async function waitForResult(key, taskId) {
-    const started = Date.now();
-    while (Date.now() - started < DEADLINE_MS) {
-        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-
-        const response = await fetch(`${WAVESPEED_BASE}/predictions/${taskId}/result`, {
-            headers: { Authorization: `Bearer ${key}` }
-        });
-        if (!response.ok) continue;
-
-        const payload = await response.json();
-        const data = payload?.data || {};
-        const status = data.status;
-
-        if (status === 'completed') {
-            const url = data.outputs?.[0];
-            if (!url) throw new Error('The try-on finished without an image.');
-            return url;
+function validateImages(images) {
+    for (const image of images) {
+        if (!image.startsWith('data:')) continue; // remote URL is fetched later
+        if (!/^data:image\//i.test(image)) {
+            throw new ApiError(400, 'BAD_IMAGE', 'One of the photos is not an image.');
         }
-        if (['failed', 'cancelled', 'timeout', 'deleted'].includes(status)) {
-            throw new Error(`The try-on ${status}.`);
+        const comma = image.indexOf(',');
+        if (comma < 0) throw new ApiError(400, 'BAD_IMAGE', 'One of the photos is malformed.');
+        const bytes = Math.floor(((image.length - comma - 1) * 3) / 4);
+        if (bytes > MAX_IMAGE_BYTES) {
+            throw new ApiError(413, 'IMAGE_TOO_LARGE', 'One of the photos is too large. Please retake it.');
         }
     }
-    throw new Error('The try-on is taking longer than expected. Try again.');
 }
 
-module.exports = async (req, res) => {
-    if (req.method !== 'POST') {
-        return res.status(405).json({ success: false, error: 'Method not allowed' });
+function buildPrompt(clientPrompt, garmentCount) {
+    const instruction = typeof clientPrompt === 'string' && clientPrompt.trim()
+        ? clientPrompt.trim().slice(0, MAX_PROMPT_CHARS)
+        : DEFAULT_PROMPT;
+    // The model sees a numbered pile of images and needs telling which is
+    // which; without this it will happily dress the garment in the person.
+    const order = garmentCount > 1
+        ? `Images 2 to ${garmentCount + 1} are the garments.`
+        : 'Image 2 is the garment.';
+    return `Image 1 is the person. ${order} ${instruction}`;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function retryAfterMs(header) {
+    if (!header) return 0;
+    const seconds = Number(header);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+    const when = Date.parse(header);
+    return Number.isNaN(when) ? 0 : Math.max(0, when - Date.now());
+}
+
+/** AvalAI sends `x-ratelimit-reset-requests: 43s` rather than Retry-After. */
+function rateLimitHint(response) {
+    const after = response.headers.get('retry-after');
+    if (after) return after;
+    const reset = response.headers.get('x-ratelimit-reset-requests');
+    if (!reset) return null;
+    const seconds = parseFloat(String(reset).replace(/[^0-9.]/g, ''));
+    return Number.isFinite(seconds) ? String(seconds) : null;
+}
+
+function backoffDelay(attempt, retryAfterHeader) {
+    // Honour Retry-After when it is longer than our own 2s/4s/8s/16s ladder,
+    // but cap it: a 60s hint would blow past the 60s function limit.
+    const exponential = Math.min(BASE_BACKOFF_MS * (2 ** attempt), MAX_BACKOFF_MS);
+    const suggested = Math.min(retryAfterMs(retryAfterHeader), MAX_BACKOFF_MS);
+    const jitter = Math.floor(Math.random() * JITTER_MS);
+    return Math.floor(Math.max(exponential, suggested) + jitter);
+}
+
+/** Turn a data URL or a remote URL into bytes we can append as a file part. */
+async function toUploadPart(imageUrl, index) {
+    if (/^https?:\/\//i.test(imageUrl)) {
+        const response = await fetch(imageUrl, { signal: AbortSignal.timeout(12000) });
+        if (!response.ok) throw new ApiError(400, 'BAD_IMAGE', 'A reference photo could not be downloaded.');
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (buffer.length > MAX_IMAGE_BYTES) throw new ApiError(413, 'IMAGE_TOO_LARGE', 'One of the photos is too large.');
+        const mime = response.headers.get('content-type') || 'image/jpeg';
+        return { buffer, mime, filename: `ref-${index + 1}.jpg` };
     }
+    const match = imageUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,(.*)$/i);
+    if (!match) throw new ApiError(400, 'BAD_IMAGE', 'One of the photos is malformed.');
+    const mime = match[1].toLowerCase();
+    const ext = mime.includes('png') ? 'png' : (mime.includes('webp') ? 'webp' : 'jpg');
+    return {
+        buffer: Buffer.from(match[2], 'base64'),
+        mime,
+        filename: `ref-${index + 1}.${ext}`
+    };
+}
+
+async function buildForm({ images, prompt, uid }) {
+    const form = new FormData();
+    form.append('model', MODEL);
+    form.append('prompt', prompt);
+    form.append('size', IMAGE_SIZE);
+    form.append('quality', IMAGE_QUALITY);
+    form.append('n', String(IMAGE_COUNT));
+    form.append('user', uid); // per-end-user id for AvalAI abuse monitoring
+    // output_format / output_compression are deliberately NOT sent: the live
+    // API ignores them on edits and always returns PNG. We convert below.
+    for (let i = 0; i < images.length; i++) {
+        const part = await toUploadPart(images[i], i);
+        form.append(UPLOAD_FIELD, new Blob([part.buffer], { type: part.mime }), part.filename);
+    }
+    return form;
+}
+
+/** Never trust the declared format: read the magic bytes we actually got. */
+function detectMime(base64) {
+    const head = Buffer.from(String(base64).slice(0, 32), 'base64');
+    if (head.slice(0, 4).toString('hex') === '89504e47') return 'image/png';
+    if (head.slice(0, 3).toString('hex') === 'ffd8ff') return 'image/jpeg';
+    if (head.slice(0, 4).toString('ascii') === 'RIFF' && head.slice(8, 12).toString('ascii') === 'WEBP') {
+        return 'image/webp';
+    }
+    return `image/${OUTPUT_FORMAT}`;
+}
+
+/**
+ * AvalAI documents three response shapes. Handle all of them, then normalise
+ * to WebP locally: the live edits route returns a 1.5 MB PNG even when asked
+ * for webp, which is exactly the bandwidth this route is meant to avoid.
+ */
+async function takeImage(payload) {
+    const first = payload?.data?.[0];
+    if (!first) throw new ApiError(502, 'NO_IMAGE_RETURNED', 'The image service returned no image.');
+
+    let bytes;
+    let resultUrl = null;
+    if (typeof first.b64_json === 'string' && first.b64_json.length > 0) {
+        bytes = Buffer.from(first.b64_json, 'base64');
+    } else {
+        const url = typeof first.url === 'string' ? first.url : '';
+        if (url.startsWith('data:')) {
+            const comma = url.indexOf(',');
+            if (comma < 0) throw new ApiError(502, 'NO_IMAGE_RETURNED', 'The image service returned a malformed image.');
+            bytes = Buffer.from(url.slice(comma + 1), 'base64');
+        } else if (/^https?:\/\//i.test(url)) {
+            const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+            if (!response.ok) throw new ApiError(502, 'IMAGE_DOWNLOAD_FAILED', 'The generated image could not be downloaded.');
+            bytes = Buffer.from(await response.arrayBuffer());
+            resultUrl = url;
+        } else {
+            throw new ApiError(502, 'NO_IMAGE_RETURNED', 'The image service returned no image.');
+        }
+    }
+    if (bytes.length > MAX_OUTPUT_BYTES) throw new ApiError(502, 'IMAGE_TOO_LARGE', 'The generated image is too large.');
 
     try {
-        await verifyFirebaseRequest(req);
+        const webp = await sharp(bytes).webp({ quality: OUTPUT_COMPRESSION }).toBuffer();
+        return { imageBase64: webp.toString('base64'), resultUrl, imageMime: 'image/webp' };
+    } catch (error) {
+        // sharp is a native module; if it ever fails on a Vercel runtime we
+        // still owe the user the picture, just in its original format.
+        console.error('try-on: webp conversion failed:', error.message);
+        return { imageBase64: bytes.toString('base64'), resultUrl, imageMime: detectMime(bytes.toString('base64')) };
+    }
+}
 
-        const body = req.body || {};
-        const person = asDataUrl(body.userPhotoBase64 || body.personImage || body.image);
-        const garments = (Array.isArray(body.clothingPhotosBase64)
-            ? body.clothingPhotosBase64
-            : [body.clothingPhotosBase64 || body.garment])
-            .filter(Boolean)
-            .map(asDataUrl)
-            // The model takes up to 16 references; five is what the app allows.
-            .slice(0, 5);
+/**
+ * One call, with a bounded retry ladder for 429/503.
+ *
+ * Only 429 and 503 are retried. A timeout or a connection drop is NOT retried:
+ * by then the provider may already have started (and billed) a generation, and
+ * retrying would buy a second image the user never asked for. 429/503 are safe
+ * because the provider explicitly refused the work.
+ */
+async function generateWithRetry({ key, images, prompt, uid, startedAt }) {
+    const functionDeadline = startedAt + FUNCTION_DEADLINE_MS;
+    let retryCount = 0;
+    let backoffSpent = 0;
 
-        if (!person || garments.length === 0) {
-            return res.status(400).json({
-                success: false,
-                error: 'Both the person photo and at least one garment photo are required.'
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        const timeLeft = functionDeadline - Date.now();
+        if (timeLeft < MIN_ATTEMPT_BUDGET_MS) break;
+
+        const controller = new AbortController();
+        const timeout = setTimeout(
+            () => controller.abort(),
+            Math.min(ATTEMPT_TIMEOUT_MS, Math.max(1000, timeLeft - 2000))
+        );
+
+        let response;
+        let raw = '';
+        try {
+            // Rebuild the form for every attempt: a FormData body is streamed
+            // and must not be reused after a failed request.
+            const form = await buildForm({ images, prompt, uid });
+            response = await fetch(AVALAI_EDITS_URL, {
+                method: 'POST',
+                // No Content-Type: undici sets the multipart boundary itself.
+                headers: { Authorization: `Bearer ${key}` },
+                body: form,
+                signal: controller.signal
             });
+            raw = await response.text();
+        } catch (error) {
+            throw new ApiError(502, 'UPSTREAM_UNREACHABLE', 'The image service did not respond. Please try again.');
+        } finally {
+            clearTimeout(timeout);
         }
+
+        if (response.ok) {
+            let payload;
+            try {
+                payload = JSON.parse(raw);
+            } catch (error) {
+                throw new ApiError(502, 'BAD_UPSTREAM_RESPONSE', 'The image service returned an unreadable response.');
+            }
+            return takeImage(payload);
+        }
+
+        const status = response.status;
+        if (!RETRYABLE_STATUS.has(status) || retryCount >= MAX_RETRIES) {
+            // Keep the provider's short message in the logs, never in the
+            // client response -- it can echo back parts of the request.
+            console.error(`try-on: AvalAI ${status}: ${raw.slice(0, 200)}`);
+            if (status === 429 || status === 503) {
+                throw new ApiError(429, 'RATE_LIMIT', 'The image service is busy right now. Please try again in a minute.');
+            }
+            if (status === 401 || status === 403) {
+                throw new ApiError(503, 'PROVIDER_AUTH', 'The image service is not configured correctly.');
+            }
+            throw new ApiError(502, 'PROVIDER_REJECTED', 'The image service could not process these photos.');
+        }
+
+        retryCount += 1;
+        const delay = backoffDelay(retryCount - 1, rateLimitHint(response));
+        // Do not start another attempt we cannot finish inside maxDuration.
+        if (Date.now() + delay + MIN_ATTEMPT_BUDGET_MS > functionDeadline) break;
+        if (backoffSpent + delay > RETRY_BUDGET_MS) break;
+        backoffSpent += delay;
+        console.warn(`try-on: AvalAI ${status}, retry ${retryCount}/${MAX_RETRIES} in ${delay}ms`);
+        await sleep(delay);
+    }
+
+    throw new ApiError(429, 'RATE_LIMIT', 'The image service is busy right now. Please try again in a minute.');
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5. Quota -- one code = 10 images                                            */
+/* -------------------------------------------------------------------------- */
+
+async function readEntitlement(db, uid) {
+    const userRef = db.collection('users').doc(uid);
+    // Same allowlist /api/whoami uses. Admins and subscribers are unlimited.
+    const [userSnap, adminSnap] = await Promise.all([
+        userRef.get(),
+        db.collection('admins').doc(uid).get()
+    ]);
+    const data = userSnap.data() || {};
+    return {
+        userRef,
+        privileged: adminSnap.exists || data.isSubscribed === true,
+        remaining: Math.max(0, Math.floor(Number(data.freeUsesRemaining) || 0))
+    };
+}
+
+/**
+ * Called only after the image bytes exist. A transaction makes two rapid
+ * clicks or two Vercel invocations deduct exactly two credits, not one.
+ */
+async function chargeOneCredit(db, userRef) {
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(userRef);
+        const data = snap.data() || {};
+        if (data.isSubscribed === true) return null; // re-check inside the tx
+        const current = Math.max(0, Math.floor(Number(data.freeUsesRemaining) || 0));
+        if (current <= 0) return 0; // concurrent request spent the last credit
+        const next = current - 1;
+        tx.set(userRef, {
+            freeUsesRemaining: next,
+            lastTryonAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        return next;
+    });
+}
+
+function sendError(res, error) {
+    const isKnown = error instanceof ApiError;
+    const status = isKnown ? error.status : 500;
+    const code = isKnown ? error.code : 'GENERATION_FAILED';
+    if (status >= 500) console.error('try-on failed:', error.message);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(status).json({
+        success: false,
+        code,
+        error: isKnown ? error.message : 'The try-on failed. Please try again.'
+    });
+}
+
+export default async function handler(req, res) {
+    if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        return res.status(405).json({ success: false, code: 'METHOD_NOT_ALLOWED', error: 'Method not allowed' });
+    }
+
+    const startedAt = Date.now();
+    res.setHeader('Cache-Control', 'no-store');
+
+    try {
+        let decoded;
+        try {
+            decoded = await verifyFirebaseRequest(req);
+        } catch (error) {
+            throw new ApiError(401, 'AUTH_REQUIRED', 'Please sign in again.');
+        }
+        const uid = decoded?.uid;
+        if (!uid) throw new ApiError(401, 'AUTH_REQUIRED', 'Please sign in again.');
 
         const key = apiKey();
-        if (!key) {
-            return res.status(503).json({ success: false, error: 'The image service is not configured.' });
+        if (!key) throw new ApiError(503, 'SERVICE_NOT_CONFIGURED', 'The image service is not configured.');
+
+        const body = req.body || {};
+        const person = asImageUrl(body.userPhotoBase64 || body.personImage || body.image);
+        const garmentValues = Array.isArray(body.clothingPhotosBase64)
+            ? body.clothingPhotosBase64
+            : [body.clothingPhotosBase64 || body.garment];
+        const garments = garmentValues
+            .filter(Boolean)
+            .map(asImageUrl)
+            .slice(0, MAX_INPUT_IMAGES - 1);
+
+        if (!person || garments.length === 0) {
+            throw new ApiError(400, 'MISSING_PHOTOS', 'Both the person photo and at least one garment photo are required.');
+        }
+        const images = [person, ...garments];
+        validateImages(images);
+        const prompt = buildPrompt(body.prompt, garments.length);
+
+        // Check the allowance BEFORE spending anything at the provider.
+        const db = admin.firestore();
+        const entitlement = await readEntitlement(db, uid);
+        if (!entitlement.privileged && entitlement.remaining <= 0) {
+            throw new ApiError(402, 'NO_CREDITS', `Your ${FREE_USES_PER_CODE} free images are used up. Redeem a new code to continue.`);
         }
 
-        // The model sees a numbered pile of images and needs telling which is
-        // which; without this it will happily dress the garment in the person.
-        const clientPrompt = typeof body.prompt === 'string' && body.prompt.trim()
-            ? body.prompt.trim().slice(0, 1200)
-            : DEFAULT_PROMPT;
-        const prompt = `Image 1 is the person. ${garments.length > 1 ? `Images 2 to ${garments.length + 1} are the garments.` : 'Image 2 is the garment.'} ${clientPrompt}`;
+        const generated = await generateWithRetry({ key, images, prompt, uid, startedAt });
 
-        const taskId = await submit(key, [person, ...garments], prompt);
-        const resultUrl = await waitForResult(key, taskId);
-
-        const imageResponse = await fetch(resultUrl);
-        if (!imageResponse.ok) {
-            return res.status(502).json({ success: false, error: 'The generated image could not be downloaded.' });
+        // Deduct only now, once the image is successfully generated. If this
+        // write fails we still return the picture: charging a user twice is
+        // worse than occasionally eating one image's cost.
+        let freeUsesRemaining = entitlement.remaining;
+        let quotaCharged = false;
+        if (!entitlement.privileged) {
+            try {
+                const after = await chargeOneCredit(db, entitlement.userRef);
+                if (after !== null) {
+                    freeUsesRemaining = after;
+                    quotaCharged = true;
+                }
+            } catch (error) {
+                console.error('try-on: quota write failed:', error.message);
+            }
         }
-        const imageBase64 = Buffer.from(await imageResponse.arrayBuffer()).toString('base64');
 
-        return res.status(200).json({ success: true, imageBase64, resultUrl, taskId, model: MODEL });
-    } catch (error) {
-        const status = error?.statusCode || (error?.message?.toLowerCase().includes('token') ? 401 : 500);
-        console.error('try-on failed:', error.message);
-        return res.status(status).json({
-            success: false,
-            error: status === 401 ? 'Authentication failed' : (error.message || 'The try-on failed.')
+        return res.status(200).json({
+            success: true,
+            imageBase64: generated.imageBase64,
+            resultUrl: generated.resultUrl,
+            imageMime: generated.imageMime,
+            model: MODEL,
+            freeUsesRemaining,
+            quotaCharged
         });
+    } catch (error) {
+        return sendError(res, error);
     }
-};
+}
