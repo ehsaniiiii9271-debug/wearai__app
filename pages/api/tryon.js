@@ -118,11 +118,38 @@ class ApiError extends Error {
         this.code = code;
         // Upstream HTTP status, when there is one. A bare 401 and a 403 that
         // means "this model is above your access level" look identical to the
-        // user, and guessing between them wastes a deploy each time.
+        // user, and guessing between them costs a deploy each time.
         this.detail = detail;
     }
 }
 
+/**
+ * AvalAI answers 401 for a bad key and 403 for a model the account cannot use.
+ * "The image service is not configured correctly" covers both and tells nobody
+ * anything, so say which one it is and, for a key, what is wrong with it.
+ * Only the shape of the key is inspected -- the value never leaves the server.
+ */
+function keyProblemMessage(status) {
+    if (status === 403) {
+        return 'AvalAI refused this model for your account (403). The key is fine, but the model ' +
+            'sits above your access level. Raise the level on chat.avalai.ir/platform, or use ' +
+            'gpt-image-2.5-sunburst.';
+    }
+
+    const raw = String(process.env.avalai || '');
+    const key = raw.trim();
+    const problems = [];
+    if (key.length !== raw.length) problems.push('it has a leading or trailing space');
+    if (/^["'`]|["'`]$/.test(key)) problems.push('it is wrapped in quotes');
+    if (/\s/.test(key)) problems.push('it contains a space or line break');
+    if (key.length < 20) problems.push(`it is only ${key.length} characters long`);
+
+    if (problems.length) {
+        return `AvalAI rejected the key (401): ${problems.join(', ')}. Fix it in Vercel and redeploy.`;
+    }
+    return 'AvalAI rejected the key (401). Copy it again from chat.avalai.ir/platform and paste it ' +
+        'into Vercel with no quotes and no spaces.';
+}
 function apiKey() {
     // Deliberately lowercase, matching the name in Vercel. No fallback to an
     // uppercase alias: a missing key must fail loudly, not silently pick up a
@@ -354,7 +381,7 @@ async function generateWithRetry({ key, images, prompt, uid, startedAt, model })
                 throw new ApiError(429, 'RATE_LIMIT', 'The image service is busy right now. Please try again in a minute.');
             }
             if (status === 401 || status === 403) {
-                throw new ApiError(503, 'PROVIDER_AUTH', 'The image service is not configured correctly.', status);
+                throw new ApiError(503, 'PROVIDER_AUTH', keyProblemMessage(status), status);
             }
             throw new ApiError(502, 'PROVIDER_REJECTED', 'The image service could not process these photos.');
         }

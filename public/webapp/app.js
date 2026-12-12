@@ -1238,16 +1238,13 @@
       '</div>' +
 
       // Sellers only, same as the app: the buyer tab is "enter your seller's
-      // code" and nothing else.
+      // code" and nothing else. No paid test pack here -- the 3 free preview
+      // renders are the trial, and a seller should not have to pay to see it.
       (S.homeTab === 1
         ? '<div class="card info-green" style="margin-top:12px">' +
-          '<p class="center bold success" style="margin:0">Test Pack &mdash; $' + TEST_PACK.price + ' &middot; ' + TEST_PACK.codes + ' Codes</p>' +
-          '<p class="body-3 center" style="margin:4px 0 12px">Try the complete buyer flow and the seller dashboard, and get ' + TEST_PACK.codes + ' real referral codes to share with your customers. A low-cost way to test WearAI end to end.</p>' +
-          '<button class="btn full green" id="hm-test-pack" style="text-transform:none;letter-spacing:0"' + (packBusy ? ' disabled' : '') + '>&#128176; ' +
-          (packBusy ? 'Payment in progress&hellip;' : 'Get Test Pack &mdash; $' + TEST_PACK.price + ' (' + TEST_PACK.codes + ' Codes)') + '</button>' +
-          // Preview renders are real: 3 of them, then the paywall. The counter
-          // is the only honest way to say that before the tap.
-          '<button class="btn outline full" id="hm-trial-buyer" style="margin-top:8px;text-transform:none;letter-spacing:0"' + (remaining <= 0 ? ' disabled' : '') + '>&#129489; Preview Buyer Flow (' + remaining + ' renders left)</button>' +
+          '<p class="center bold success" style="margin:0">Free preview &mdash; ' + remaining + ' renders left</p>' +
+          '<p class="body-3 center" style="margin:4px 0 12px">Try the complete buyer flow and the seller dashboard. Each preview render is a real image, so use them on the photos you actually want to show.</p>' +
+          '<button class="btn outline full" id="hm-trial-buyer" style="text-transform:none;letter-spacing:0"' + (remaining <= 0 ? ' disabled' : '') + '>&#129489; Preview Buyer Flow (' + remaining + ' renders left)</button>' +
           '<button class="btn outline full" id="hm-trial-biz" style="margin-top:8px;text-transform:none;letter-spacing:0;color:var(--success);border-color:var(--success)">&#127978; Preview Seller Dashboard</button>' +
           '</div>'
         : '') +
@@ -1361,7 +1358,7 @@
     if (trialBuyer) trialBuyer.onclick = () => {
       if (!S.user || S.user.isAnonymous) { S.pendingFreeTrial = true; navigate('login'); return; }
       if (S.freeTestRemaining > 0) { startSellerFreeTest(); navigate('ai_try_on'); }
-      else { toast('Your preview renders are finished. Get the $' + TEST_PACK.price + ' Test Pack to continue.'); navigate('paywall'); }
+      else { toast('Your 3 preview renders are used up. Buy a package to keep creating.'); navigate('paywall'); }
     };
     const trialBiz = $('#hm-trial-biz');
     if (trialBiz) trialBiz.onclick = () => {
