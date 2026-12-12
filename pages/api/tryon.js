@@ -33,12 +33,26 @@ const AVALAI_BASE_URL = 'https://api.avalai.ir/v1';
 const AVALAI_EDITS_URL = `${AVALAI_BASE_URL}/images/edits`;
 const UPLOAD_FIELD = 'image[]'; // confirmed live: accepts 2+ reference photos
 
-// Swap this one line to move models (e.g. 'gpt-image-2.6-flare' once the
-// account has it, or 'gpt-image-2.5-flare' for faster/cheaper drafts).
-// Sunburst is AvalAI's *professional editing* model: it holds reference faces,
-// poses and garment details better than Flare. That is exactly what a try-on
-// lives on, so it is the better model for this app despite being slower.
-const MODEL = 'gpt-image-2.5-sunburst';
+// The model is configuration, not code. Set TRYON_MODEL in Vercel to switch
+// models without touching this file: 'cf.flux-2-klein-4b' (cheap, fast),
+// 'gpt-image-2.5-sunburst' (best at holding a face and a garment), and so on.
+//
+// Sunburst is AvalAI's professional *editing* model: it holds reference faces,
+// poses and garment details better than anything else on the account. FLUX.2
+// klein is roughly a quarter of the price per image and much faster, but it is
+// a general image model, so it drifts on faces and garment detail.
+const MODEL = (process.env.TRYON_MODEL || 'cf.flux-2-klein-4b').trim();
+
+// If the primary model rejects the request (an unknown parameter, a model the
+// account cannot reach), retry once on this one rather than failing the user.
+const FALLBACK_MODEL = (process.env.TRYON_FALLBACK_MODEL || 'gpt-image-2.5-sunburst').trim();
+
+// AvalAI documents that non-OpenAI models reject OpenAI-only fields: muse-image
+// accepts only model/prompt/n, and the FLUX family takes its own parameters.
+// Sending size/quality to a CF model is the most likely cause of a 400 here.
+function isOpenAiImageModel(model) {
+    return /^gpt-image/i.test(String(model || ''));
+}
 
 /* -------------------------------------------------------------------------- */
 /* 2. Cost control -- server-side only, never read from the client              */
@@ -198,14 +212,20 @@ async function toUploadPart(imageUrl, index) {
     };
 }
 
-async function buildForm({ images, prompt, uid }) {
+async function buildForm({ images, prompt, uid, model }) {
+    const activeModel = model || MODEL;
     const form = new FormData();
-    form.append('model', MODEL);
+    form.append('model', activeModel);
     form.append('prompt', prompt);
-    form.append('size', IMAGE_SIZE);
-    form.append('quality', IMAGE_QUALITY);
     form.append('n', String(IMAGE_COUNT));
-    form.append('user', uid); // per-end-user id for AvalAI abuse monitoring
+
+    // OpenAI image models understand these; third-party models reject or ignore
+    // them, and a rejected field fails the whole request.
+    if (isOpenAiImageModel(activeModel)) {
+        form.append('size', IMAGE_SIZE);
+        form.append('quality', IMAGE_QUALITY);
+        form.append('user', uid); // per-end-user id for AvalAI abuse monitoring
+    }
     // output_format / output_compression are deliberately NOT sent: the live
     // API ignores them on edits and always returns PNG. We convert below.
     for (let i = 0; i < images.length; i++) {
@@ -275,7 +295,7 @@ async function takeImage(payload) {
  * retrying would buy a second image the user never asked for. 429/503 are safe
  * because the provider explicitly refused the work.
  */
-async function generateWithRetry({ key, images, prompt, uid, startedAt }) {
+async function generateWithRetry({ key, images, prompt, uid, startedAt, model }) {
     const functionDeadline = startedAt + FUNCTION_DEADLINE_MS;
     let retryCount = 0;
     let backoffSpent = 0;
@@ -295,7 +315,7 @@ async function generateWithRetry({ key, images, prompt, uid, startedAt }) {
         try {
             // Rebuild the form for every attempt: a FormData body is streamed
             // and must not be reused after a failed request.
-            const form = await buildForm({ images, prompt, uid });
+            const form = await buildForm({ images, prompt, uid, model });
             response = await fetch(AVALAI_EDITS_URL, {
                 method: 'POST',
                 // No Content-Type: undici sets the multipart boundary itself.
@@ -454,7 +474,22 @@ export default async function handler(req, res) {
             throw new ApiError(402, 'NO_CREDITS', `Your ${FREE_USES_PER_CODE} free images are used up. Redeem a new code to continue.`);
         }
 
-        const generated = await generateWithRetry({ key, images, prompt, uid, startedAt });
+        let generated;
+        let usedModel = MODEL;
+        try {
+            generated = await generateWithRetry({ key, images, prompt, uid, startedAt, model: MODEL });
+        } catch (error) {
+            // A rejected request usually means this model does not accept the
+            // shape we send. One retry on the known-good model keeps try-on
+            // alive instead of handing the user a dead button.
+            if (error.code === 'PROVIDER_REJECTED' && MODEL !== FALLBACK_MODEL) {
+                console.warn(`try-on: ${MODEL} rejected the request, falling back to ${FALLBACK_MODEL}`);
+                usedModel = FALLBACK_MODEL;
+                generated = await generateWithRetry({ key, images, prompt, uid, startedAt, model: FALLBACK_MODEL });
+            } else {
+                throw error;
+            }
+        }
 
         // Deduct only now, once the image is successfully generated. If this
         // write fails we still return the picture: charging a user twice is
@@ -478,7 +513,7 @@ export default async function handler(req, res) {
             imageBase64: generated.imageBase64,
             resultUrl: generated.resultUrl,
             imageMime: generated.imageMime,
-            model: MODEL,
+            model: usedModel,
             freeUsesRemaining,
             quotaCharged
         });
