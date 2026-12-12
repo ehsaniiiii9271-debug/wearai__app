@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { admin, verifyFirebaseRequest } from '../../lib/supabase';
+import wavespeedTryOn from '../../lib/tryon-wavespeed';
 
 /**
  * Virtual try-on via AvalAI (OpenAI-SDK compatible).
@@ -406,6 +407,15 @@ export default async function handler(req, res) {
 
     const startedAt = Date.now();
     res.setHeader('Cache-Control', 'no-store');
+
+    // Safety net. This route moved from WaveSpeed to AvalAI, and AvalAI needs
+    // its own `avalai` env var. If that var is missing but the old `wavespeed`
+    // key is still configured, serve the request with the old implementation
+    // rather than 500-ing every try-on. Deploy order stops mattering.
+    if (!process.env.avalai && (process.env.wavespeed || process.env.WAVESPEED_API_KEY)) {
+        console.warn('tryon: avalai key missing, falling back to wavespeed');
+        return wavespeedTryOn(req, res);
+    }
 
     try {
         let decoded;
