@@ -37,11 +37,12 @@ const UPLOAD_FIELD = 'image[]'; // confirmed live: accepts 2+ reference photos
 // models without touching this file: 'cf.flux-2-klein-4b' (cheap, fast),
 // 'gpt-image-2.5-sunburst' (best at holding a face and a garment), and so on.
 //
-// Sunburst is AvalAI's professional *editing* model: it holds reference faces,
-// poses and garment details better than anything else on the account. FLUX.2
-// klein is roughly a quarter of the price per image and much faster, but it is
-// a general image model, so it drifts on faces and garment detail.
-const MODEL = (process.env.TRYON_MODEL || 'cf.flux-2-klein-4b').trim();
+// Sunburst is the default because it is the model that was verified live
+// against this account. FLUX.2 klein is roughly a quarter of the price and much
+// faster, but it sits above access level 1: asking for it with a level-1 key
+// comes back 403, which reads to the user as "the image service is broken".
+// Switch to it only after the account's access level covers it.
+const MODEL = (process.env.TRYON_MODEL || 'gpt-image-2.5-sunburst').trim();
 
 // If the primary model rejects the request (an unknown parameter, a model the
 // account cannot reach), retry once on this one rather than failing the user.
@@ -111,10 +112,14 @@ const DEFAULT_PROMPT =
     'camera angle exactly as in the first image. Only the clothing changes.';
 
 class ApiError extends Error {
-    constructor(status, code, message) {
+    constructor(status, code, message, detail) {
         super(message);
         this.status = status;
         this.code = code;
+        // Upstream HTTP status, when there is one. A bare 401 and a 403 that
+        // means "this model is above your access level" look identical to the
+        // user, and guessing between them wastes a deploy each time.
+        this.detail = detail;
     }
 }
 
@@ -349,7 +354,7 @@ async function generateWithRetry({ key, images, prompt, uid, startedAt, model })
                 throw new ApiError(429, 'RATE_LIMIT', 'The image service is busy right now. Please try again in a minute.');
             }
             if (status === 401 || status === 403) {
-                throw new ApiError(503, 'PROVIDER_AUTH', 'The image service is not configured correctly.');
+                throw new ApiError(503, 'PROVIDER_AUTH', 'The image service is not configured correctly.', status);
             }
             throw new ApiError(502, 'PROVIDER_REJECTED', 'The image service could not process these photos.');
         }
@@ -415,7 +420,10 @@ function sendError(res, error) {
     return res.status(status).json({
         success: false,
         code,
-        error: isKnown ? error.message : 'The try-on failed. Please try again.'
+        error: isKnown ? error.message : 'The try-on failed. Please try again.',
+        // The status number only -- never the provider's message, which can
+        // echo parts of the request back.
+        ...(isKnown && error.detail ? { providerStatus: error.detail } : {})
     });
 }
 
@@ -480,9 +488,10 @@ export default async function handler(req, res) {
             generated = await generateWithRetry({ key, images, prompt, uid, startedAt, model: MODEL });
         } catch (error) {
             // A rejected request usually means this model does not accept the
-            // shape we send. One retry on the known-good model keeps try-on
-            // alive instead of handing the user a dead button.
-            if (error.code === 'PROVIDER_REJECTED' && MODEL !== FALLBACK_MODEL) {
+            // shape we send, or the account's access level does not cover it.
+            // One retry on the known-good model keeps try-on alive instead of
+            // handing the user a dead button.
+            if ((error.code === 'PROVIDER_REJECTED' || error.code === 'PROVIDER_AUTH') && MODEL !== FALLBACK_MODEL) {
                 console.warn(`try-on: ${MODEL} rejected the request, falling back to ${FALLBACK_MODEL}`);
                 usedModel = FALLBACK_MODEL;
                 generated = await generateWithRetry({ key, images, prompt, uid, startedAt, model: FALLBACK_MODEL });
