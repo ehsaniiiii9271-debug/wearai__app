@@ -124,17 +124,44 @@ class ApiError extends Error {
 }
 
 /**
+ * A 403 says "not this model" and nothing else, so ask the account what it can
+ * actually reach. Runs only on a refusal, and only to make the error
+ * actionable: a list of working model ids beats "raise your access level".
+ */
+async function allowedImageModels(key) {
+    try {
+        const res = await fetch(`${AVALAI_BASE_URL}/models`, {
+            headers: { Authorization: `Bearer ${key}` },
+            signal: AbortSignal.timeout(8000)
+        });
+        if (!res.ok) return [];
+        const payload = await res.json();
+        const list = Array.isArray(payload && payload.data) ? payload.data : [];
+        return list
+            .map((m) => String((m && m.id) || ''))
+            .filter((id) => /image|flux|dall|stable|sd[-_]?xl|imagen|klein|muse/i.test(id))
+            .slice(0, 8);
+    } catch (error) {
+        return [];
+    }
+}
+
+/**
  * AvalAI answers 401 for a bad key and 403 for a model the account cannot use.
- * "The image service is not configured correctly" covers both and tells nobody
- * anything, so say which one it is and, for a key, what is wrong with it.
+ * "The image service is not configured correctly" covered both and told nobody
+ * anything, so say which one it is, and for a 403, which models do work.
  * Only the shape of the key is inspected -- the value never leaves the server.
  */
-function keyProblemMessage(status, model) {
-    const which = model ? ` (${model})` : '';
+function keyProblemMessage(status, model, allowedModels) {
+    const which = model ? ` ${model}` : ' this model';
     if (status === 403) {
-        return `AvalAI refused this model${which} for your account (403). The key is fine, but the ` +
-            'model sits above your access level. Raise the level on chat.avalai.ir/platform, or ' +
-            'pick a model your level allows.';
+        const base = `AvalAI refused${which} for your account (403). The key is valid.`;
+        if (allowedModels && allowedModels.length) {
+            return `${base} Models this key can reach: ${allowedModels.join(', ')}. ` +
+                'Set TRYON_MODEL to one of those in Vercel and redeploy.';
+        }
+        return `${base} The account exposes no image models at this access level, so raise it on ` +
+            'chat.avalai.ir/platform before trying again.';
     }
 
     const raw = String(process.env.avalai || '');
@@ -382,7 +409,8 @@ async function generateWithRetry({ key, images, prompt, uid, startedAt, model })
                 throw new ApiError(429, 'RATE_LIMIT', 'The image service is busy right now. Please try again in a minute.');
             }
             if (status === 401 || status === 403) {
-                throw new ApiError(503, 'PROVIDER_AUTH', keyProblemMessage(status, model), status);
+                const allowed = status === 403 ? await allowedImageModels(key) : [];
+                throw new ApiError(503, 'PROVIDER_AUTH', keyProblemMessage(status, model, allowed), status);
             }
             throw new ApiError(502, 'PROVIDER_REJECTED', 'The image service could not process these photos.');
         }
