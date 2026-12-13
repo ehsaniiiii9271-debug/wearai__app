@@ -36,18 +36,14 @@ const UPLOAD_FIELD = 'image[]'; // confirmed live: accepts 2+ reference photos
 // The model is configuration, not code. Set TRYON_MODEL in Vercel to switch
 // models without touching this file.
 //
-// The default follows what the account actually paid for: the OpenAI daily
-// package covers gpt-image-2.6-sunburst, and 2.6 is the better editor of the
-// pair -- it holds a reference face and a garment's details more tightly than
-// 2.5 did. Flare is the cheaper, faster sibling and is kept as the fallback.
-//
-// A 403 here is not a code bug. AvalAI lists the models a key can reach in the
-// error message; set TRYON_MODEL to one of those.
-const MODEL = (process.env.TRYON_MODEL || 'gpt-image-2.6-sunburst').trim();
+// 2.5-sunburst is what the account's package actually covers. 2.6-sunburst is
+// newer and better, but it sits on a higher tier and answers 403 until that
+// tier is paid for -- so the default follows the invoice, not the changelog.
+const MODEL = (process.env.TRYON_MODEL || 'gpt-image-2.5-sunburst').trim();
 
 // If the primary model rejects the request (an unknown parameter, a model the
 // account cannot reach), retry once on this one rather than failing the user.
-const FALLBACK_MODEL = (process.env.TRYON_FALLBACK_MODEL || 'gpt-image-2.6-flare').trim();
+const FALLBACK_MODEL = (process.env.TRYON_FALLBACK_MODEL || 'gpt-image-2.5-flare').trim();
 
 // AvalAI documents that non-OpenAI models reject OpenAI-only fields: muse-image
 // accepts only model/prompt/n, and the FLUX family takes its own parameters.
