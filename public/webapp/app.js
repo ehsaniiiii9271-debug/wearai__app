@@ -425,7 +425,11 @@
   const refreshAdmin = async () => {
     if (!S.user) { S.isAdmin = false; return; }
     try {
-      const token = await getIdToken();
+      // This called getIdToken(), which does not exist -- the function is
+      // idToken(). The ReferenceError was swallowed by the catch below, so
+      // S.isAdmin was set to false on every sign-in and admin detection never
+      // worked: the owner was charged, and their preview renders were spent.
+      const token = await idToken();
       if (!token) { S.isAdmin = false; return; }
       const res = await getJSON('/api/whoami', { Authorization: 'Bearer ' + token });
       S.isAdmin = res && res.isAdmin === true;
