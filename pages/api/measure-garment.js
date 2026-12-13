@@ -44,11 +44,13 @@ module.exports = async (req, res) => {
             });
         }
 
-        const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-        if (!apiKey || apiKey === 'YOUR_GEMINI_API_KEY') {
+        // Same AvalAI key the render uses. Gemini was the old transport and had
+        // no credit on this account.
+        const apiKey = (process.env.avalai || '').trim();
+        if (!apiKey) {
             return res.status(503).json({
                 success: false,
-                error: 'GEMINI_API_KEY is not configured on the server.'
+                error: 'The image service is not configured.'
             });
         }
 

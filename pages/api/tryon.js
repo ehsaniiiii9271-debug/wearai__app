@@ -668,14 +668,16 @@ export default async function handler(req, res) {
             : {};
         const missingBody = FIT_FIELDS.some((field) => !(Number(typedBody[field]) > 0));
 
-        const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
-        const canMeasure = geminiKey && geminiKey !== 'YOUR_GEMINI_API_KEY';
+        // Measurement runs on the same AvalAI key as the render. It used to call
+        // Gemini, which had no credit on this account, so every measurement
+        // failed silently and the try-on ran with no garment size at all.
+        const canMeasure = !!key;
 
         // Both measurements run at once. In sequence they would eat 30 s of the
         // 60 s function budget before the render even starts.
         const [garmentMeasured, bodyMeasured] = await Promise.all([
             (!garmentMeasurements && canMeasure)
-                ? measureGarment({ imageBase64: garments[0], referenceType: 'auto', apiKey: geminiKey })
+                ? measureGarment({ imageBase64: garments[0], referenceType: 'auto', apiKey: key })
                     .catch((error) => {
                         // A try-on without a measured garment is still a try-on.
                         console.error('try-on: garment measurement failed:', error.message);
@@ -683,7 +685,7 @@ export default async function handler(req, res) {
                     })
                 : null,
             (missingBody && canMeasure)
-                ? measureBody({ imageBase64: person, apiKey: geminiKey })
+                ? measureBody({ imageBase64: person, apiKey: key })
                     .catch((error) => {
                         console.error('try-on: body measurement failed:', error.message);
                         return null;
