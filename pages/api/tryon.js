@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { admin, verifyFirebaseRequest } from '../../lib/supabase';
 import wavespeedTryOn from '../../lib/tryon-wavespeed';
+import { measureGarment } from '../../lib/garment-measure';
 
 /**
  * Virtual try-on via AvalAI (OpenAI-SDK compatible).
@@ -641,17 +642,46 @@ export default async function handler(req, res) {
         }
         const images = [person, ...garments];
         validateImages(images);
-        // The client sends the numbers, not a sentence: the comparison between
-        // body and garment is arithmetic and belongs on the server.
-        const fit = fitInstruction(body.bodyMeasurements, body.garmentMeasurements);
-        const prompt = buildPrompt(body.prompt, garments.length) + (fit ? ' ' + fit : '');
 
-        // Check the allowance BEFORE spending anything at the provider.
+        // Check the allowance BEFORE spending anything at the provider -- and
+        // before spending a Gemini call on measuring the garment.
         const db = admin.firestore();
         const entitlement = await readEntitlement(db, uid);
         if (!entitlement.privileged && entitlement.remaining <= 0) {
             throw new ApiError(402, 'NO_CREDITS', `Your ${FREE_USES_PER_CODE} free images are used up. Redeem a new code to continue.`);
         }
+
+        // Measure the garment here, not in the UI. The buyer uploads a photo that
+        // happens to contain a ruler, a battery, an A4 sheet, a button or a face,
+        // and the server works the scale out from whichever it finds. Asking them
+        // to press "measure" first meant most try-ons ran with no garment size at
+        // all, and the fit was a guess.
+        // An empty object is truthy, so check for actual numbers -- otherwise a
+        // client that always sends `{}` would silently skip the measurement.
+        let garmentMeasurements = body.garmentMeasurements && Object.keys(body.garmentMeasurements).length
+            ? body.garmentMeasurements
+            : null;
+        if (!garmentMeasurements) {
+            const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+            if (geminiKey && geminiKey !== 'YOUR_GEMINI_API_KEY') {
+                try {
+                    const measured = await measureGarment({
+                        imageBase64: garments[0],
+                        referenceType: 'auto',
+                        apiKey: geminiKey
+                    });
+                    if (measured) garmentMeasurements = measured.result.measurements;
+                } catch (error) {
+                    // A try-on without a measured garment is still a try-on.
+                    console.error('try-on: garment measurement failed:', error.message);
+                }
+            }
+        }
+
+        // The client sends the numbers, not a sentence: the comparison between
+        // body and garment is arithmetic and belongs on the server.
+        const fit = fitInstruction(body.bodyMeasurements, garmentMeasurements);
+        const prompt = buildPrompt(body.prompt, garments.length) + (fit ? ' ' + fit : '');
 
         let generated;
         let usedModel = MODEL;

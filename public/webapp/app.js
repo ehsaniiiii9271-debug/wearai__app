@@ -755,17 +755,6 @@
     return parts.join(' ');
   }
 
-  // A one-line summary of the measured garment, or an honest "not measured yet".
-  function garmentSummaryHtml() {
-    const m = S.garmentMeasurements;
-    if (!m) return 'Not measured yet — without this the fit is a guess.';
-    const bits = ['chest', 'waist', 'hip', 'shoulder', 'sleeve', 'inseam']
-      .filter((k) => Number(m[k]) > 0)
-      .map((k) => k + ' ' + Math.round(m[k]) + ' cm');
-    if (!bits.length) return 'Nothing measurable was found in that photo. Try a flatter, brighter shot.';
-    return 'Measured: ' + bits.join(' &middot; ');
-  }
-
   // A paid API call sits behind this button. The server may wait up to 30s in
   // its 429 backoff ladder, so the screen looks frozen long enough that people
   // tap twice. One tap must mean exactly one image and exactly one credit.
@@ -792,8 +781,7 @@
         // Numbers, not sentences. The server compares the body against the
         // measured garment and decides how tight the result has to look.
         prompt: tryOnPrompt({}),
-        bodyMeasurements: measurements || {},
-        garmentMeasurements: S.garmentMeasurements || {}
+        bodyMeasurements: measurements || {}
       };
       const token = await idToken();
       const res = await postJSON('/api/tryon', body, token ? { Authorization: 'Bearer ' + token } : {});
@@ -1863,23 +1851,8 @@
       clothesSlotHtml(maxClothes) +
       '</div>' +
 
-      // The fit is only as good as the garment's real size. Without a measured
-      // garment the model can only guess, and it guesses generously.
-      '<div class="card" style="margin-top:20px">' +
-      '<div class="row between"><p class="title-md" style="margin:0">Measure This Garment</p>' +
-      '<button class="icon-btn ghost" id="at-garment-help" aria-label="Help">&#10067;</button></div>' +
-      '<p class="body-3" style="margin:6px 0 12px">The AI reads the garment\'s real size from the first clothing photo, using an object of known size in it. With both numbers it can show the garment actually tight, instead of guessing.</p>' +
-      '<select id="at-garment-ref" class="textarea" style="padding:10px">' +
-      '<option value="ruler_30cm">30 cm ruler</option>' +
-      '<option value="battery_aa">AA battery (50.5 mm)</option>' +
-      '<option value="a4_paper">A4 paper (297 mm)</option>' +
-      '<option value="button">Button on the garment</option>' +
-      '<option value="eye">Model\'s eye (least accurate)</option>' +
-      '</select>' +
-      '<button class="btn full sm" id="at-garment-measure" style="margin-top:10px"' + (S.clothes.length ? '' : ' disabled') + '>&#128207; Measure garment</button>' +
-      '<p class="body-3" id="at-garment-result" style="margin:10px 0 0">' + garmentSummaryHtml() + '</p>' +
-      '</div>' +
-
+      // The garment is measured on the server from whichever known-size object
+      // happens to be in the photo. Nothing to ask the buyer, nothing to press.
       '<div class="card" style="margin-top:20px">' +
       '<div class="row between"><p class="title-md" style="margin:0">Optional Body Measurements</p>' +
       '<button class="icon-btn ghost" id="at-measure-help" aria-label="Help">&#10067;</button></div>' +
@@ -1900,40 +1873,6 @@
       'These are your own body measurements, typed in. They are not detected from the photo -- ' +
       'the AI only uses the numbers you enter here. Filling them in is what lets the result show a ' +
       'garment as genuinely too tight or too loose.');
-
-    $('#at-garment-help').onclick = () => alertBox('Measuring the garment',
-      'The AI measures the garment itself from your first clothing photo. It needs one object of ' +
-      'known size in that photo to work out the scale: a 30 cm ruler, an AA battery (50.5 mm), an A4 ' +
-      'sheet (297 mm), a button on the garment, or the model\'s eye as a last resort.\n\n' +
-      'With the garment measured, the result shows the real fit. Without it, the model has to guess, ' +
-      'and it usually makes the garment fit comfortably rather than showing it tight.');
-
-    const garmentBtn = $('#at-garment-measure');
-    if (garmentBtn) garmentBtn.onclick = async () => {
-      if (!S.clothes.length) { toast('Add a clothing photo first.', 'err'); return; }
-      const status = $('#at-garment-result');
-      const referenceType = ($('#at-garment-ref') || {}).value || 'ruler_30cm';
-      garmentBtn.disabled = true;
-      status.textContent = 'Measuring the garment...';
-      try {
-        const token = await idToken();
-        const res = await postJSON('/api/measure-garment', {
-          imageBase64: await toJpegBase64(S.clothes[0]),
-          referenceType
-        }, token ? { Authorization: 'Bearer ' + token } : {});
-        if (!res || !res.success) throw new Error((res && res.error) || 'Measurement failed.');
-        S.garmentMeasurements = (res.result && res.result.measurements) || null;
-        status.textContent = garmentSummaryHtml() +
-          (res.result && res.result.note ? ' — ' + res.result.note : '');
-        if (!S.garmentMeasurements || !Object.keys(S.garmentMeasurements).length) {
-          S.garmentMeasurements = null;
-        }
-      } catch (e) {
-        status.textContent = (e && e.message) || 'Measurement failed.';
-      } finally {
-        garmentBtn.disabled = false;
-      }
-    };
 
     $('#at-generate').onclick = async () => {
       const measurements = readMeasurements('at');
