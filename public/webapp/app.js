@@ -765,7 +765,10 @@
     if (!S.photo) { toast('Please upload your full body photo!', 'err'); return; }
     if (!S.clothes.length) { toast('Please add at least one clothing photo!', 'err'); return; }
 
-    const isBusinessFreeTrial = S.isSellerTestMode && S.freeTestRemaining > 0;
+    // An admin is not a preview user. They get unlimited renders and must not
+    // burn the three preview renders, which is what happened every time they
+    // walked the buyer flow to test it.
+    const isBusinessFreeTrial = !isAdmin() && S.isSellerTestMode && S.freeTestRemaining > 0;
     if (isBusinessFreeTrial && S.clothes.length > FREE_TRIAL_MAX_CLOTHING) { navigate('paywall'); return; }
     if (!isBusinessFreeTrial && !canAccessFeatures() && S.freeTestRemaining <= 0) { navigate('paywall'); return; }
 
@@ -1320,9 +1323,9 @@
       // renders are the trial, and a seller should not have to pay to see it.
       (S.homeTab === 1
         ? '<div class="card info-green" style="margin-top:12px">' +
-          '<p class="center bold success" style="margin:0">Free preview &mdash; ' + remaining + ' renders left</p>' +
+          '<p class="center bold success" style="margin:0">Free preview &mdash; ' + (isAdmin() ? 'unlimited (admin)' : remaining + ' renders left') + '</p>' +
           '<p class="body-3 center" style="margin:4px 0 12px">Try the complete buyer flow and the seller dashboard. Each preview render is a real image, so use them on the photos you actually want to show.</p>' +
-          '<button class="btn outline full" id="hm-trial-buyer" style="text-transform:none;letter-spacing:0"' + (remaining <= 0 ? ' disabled' : '') + '>&#129489; Preview Buyer Flow (' + remaining + ' renders left)</button>' +
+          '<button class="btn outline full" id="hm-trial-buyer" style="text-transform:none;letter-spacing:0"' + (remaining <= 0 && !isAdmin() ? ' disabled' : '') + '>&#129489; Preview Buyer Flow (' + (isAdmin() ? 'unlimited' : remaining + ' renders left') + ')</button>' +
           '<button class="btn outline full" id="hm-trial-biz" style="margin-top:8px;text-transform:none;letter-spacing:0;color:var(--success);border-color:var(--success)">&#127978; Preview Seller Dashboard</button>' +
           '</div>'
         : '') +
@@ -1435,7 +1438,7 @@
     const trialBuyer = $('#hm-trial-buyer');
     if (trialBuyer) trialBuyer.onclick = () => {
       if (!S.user || S.user.isAnonymous) { S.pendingFreeTrial = true; navigate('login'); return; }
-      if (S.freeTestRemaining > 0) { startSellerFreeTest(); navigate('ai_try_on'); }
+      if (isAdmin() || S.freeTestRemaining > 0) { startSellerFreeTest(); navigate('ai_try_on'); }
       else { toast('Your 3 preview renders are used up. Buy a package to keep creating.'); navigate('paywall'); }
     };
     const trialBiz = $('#hm-trial-biz');
