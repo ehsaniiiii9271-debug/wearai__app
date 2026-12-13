@@ -148,7 +148,7 @@ class GeminiService {
         
         // 1. Text prompt
         val textPart = org.json.JSONObject()
-        textPart.put("text", "This is a virtual try-on request. Dress the person in the first image with the clothing item from the second image. Generate a clean, photorealistic, and highly detailed fashion studio portrait of the person wearing that clothing item.")
+        textPart.put("text", "This is a virtual try-on request. Dress the person in the first image with the clothing item from the second image. Reproduce the garment exactly as shown: same colour, print, fabric, fit, sleeve length and hem length. A short-sleeve top stays short-sleeved, shorts stay shorts, full-length trousers reach the ankles. Never change the cut or proportions of the garment. Keep the person's face, body, pose and background unchanged. Generate a clean, photorealistic, and highly detailed fashion studio portrait of the person wearing that clothing item.")
         partsArray.put(textPart)
         
         // 2. User image

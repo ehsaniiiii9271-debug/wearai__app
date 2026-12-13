@@ -102,11 +102,18 @@ export const config = {
     api: { bodyParser: { sizeLimit: '8mb' } }
 };
 
+// The old wording forced "full-length sleeves and full-length trousers", which
+// stopped trousers from becoming shorts but also turned every t-shirt into a
+// long-sleeve top and every pair of shorts into jeans. Reproduce what the
+// garment photo shows, in both directions.
 const DEFAULT_PROMPT =
-    'Dress the person in the garments exactly as shown, at their real length — full-length ' +
-    'sleeves and full-length trousers down to the ankles. Never shorten, crop or turn trousers ' +
-    'into shorts. Keep the person\'s face, hair, body position, pose, hands, background and ' +
-    'camera angle exactly as in the first image. Only the clothing changes.';
+    'Dress the person in the garments exactly as they appear in the garment photos: same ' +
+    'colour, print, fabric, fit, sleeve length and hem length. A short-sleeve top stays ' +
+    'short-sleeved and a long-sleeve top stays long-sleeved; shorts stay shorts and stop ' +
+    'above the knee; full-length trousers reach the ankles. Never lengthen, shorten, crop ' +
+    'or change the cut or proportions of any garment. Keep the person\'s face, hair, body ' +
+    'position, pose, hands, background and camera angle exactly as in the first image. ' +
+    'Only the clothing changes.';
 
 class ApiError extends Error {
     constructor(status, code, message, detail) {

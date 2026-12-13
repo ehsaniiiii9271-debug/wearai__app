@@ -459,8 +459,12 @@ fun AITryOnScreen(viewModel: TryOnViewModel, onBack: () -> Unit) {
                             val fitLines = bodyMeasurements.entries.joinToString(", ") { (key, value) ->
                                 "$key ${value.toInt()} cm"
                             }
+                            // The old wording demanded "full-length sleeves and full-length
+                            // trousers", which stopped trousers turning into shorts but also
+                            // turned every t-shirt long-sleeved and every pair of shorts into
+                            // jeans. Match the garment photo in both directions instead.
                             val promptParts = mutableListOf(
-                                "Dress the person in the garment exactly as shown, at its real length — full-length sleeves and full-length trousers down to the ankles. Never shorten, crop or turn trousers into shorts.",
+                                "Dress the person in the garments exactly as they appear in the garment photos: same colour, print, fabric, fit, sleeve length and hem length. A short-sleeve top stays short-sleeved and a long-sleeve top stays long-sleeved; shorts stay shorts and stop above the knee; full-length trousers reach the ankles. Never lengthen, shorten, crop or change the cut or proportions of any garment.",
                                 "Keep the person's face, hair, body position, pose, hands, background and camera angle exactly as in the original photo. Only the clothing changes."
                             )
                             if (fitLines.isNotEmpty()) {
