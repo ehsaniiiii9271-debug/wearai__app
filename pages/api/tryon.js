@@ -246,6 +246,94 @@ function buildPrompt(clientPrompt, garmentCount) {
     return `Image 1 is the person. ${order} ${instruction}`;
 }
 
+/* -------------------------------------------------------------------------- */
+/* 3b. Fit -- compare the body against the garment, do not just state numbers  */
+/* -------------------------------------------------------------------------- */
+
+// Only these are compared. `height` is not a fit dimension and `neck` is too
+// noisy from a photo to argue about.
+const FIT_FIELDS = ['chest', 'waist', 'hip', 'shoulder', 'sleeve', 'inseam'];
+
+const FIT_LABELS = {
+    chest: 'chest', waist: 'waist', hip: 'hip',
+    shoulder: 'shoulders', sleeve: 'sleeve', inseam: 'inside leg'
+};
+
+/**
+ * Turns two sets of numbers into a decision.
+ *
+ * Telling a model "waist 102 cm" and "the garment is a size M" leaves it to
+ * guess, and it guesses generously -- it resizes the garment so the model looks
+ * comfortable. Measuring the garment too means the comparison can be stated as
+ * a fact: this garment is 14 cm too small at the waist, so it has to look 14 cm
+ * too small at the waist.
+ *
+ * Returns '' when there is nothing to compare, so the caller can append it
+ * unconditionally.
+ */
+function fitInstruction(bodyM, garmentM) {
+    const pairs = [];
+    FIT_FIELDS.forEach((key) => {
+        const body = Number(bodyM && bodyM[key]);
+        const garment = Number(garmentM && garmentM[key]);
+        if (!(body > 0) || !(garment > 0)) return;
+        pairs.push({ key, body, garment, diff: garment - body });
+    });
+    if (!pairs.length) {
+        // No garment measurement, so there is nothing to compare -- but the body
+        // numbers must still reach the model. This is the behaviour the app had
+        // before measuring existed, kept so a buyer who skips the garment step
+        // does not silently lose the fields they filled in.
+        const stated = FIT_FIELDS
+            .filter((k) => Number(bodyM && bodyM[k]) > 0)
+            .map((k) => `${FIT_LABELS[k]} ${Math.round(Number(bodyM[k]))} cm`);
+        if (!stated.length) return '';
+
+        const parts = [`Body measurements: ${stated.join(', ')}. Fit the garment to this body.`];
+        const chest = Number(bodyM.chest) || 0;
+        const waist = Number(bodyM.waist) || 0;
+        if (chest >= 110 || waist >= 95) {
+            parts.push('The body is larger than the garment. Render the garment TIGHT on it: ' +
+                'fabric stretched across the chest and stomach, buttons straining and pulling open ' +
+                'at the front, seams taut, the belly pressing visibly through the fabric. Do not ' +
+                'enlarge the garment to make it fit.');
+        }
+        return parts.join(' ');
+    }
+
+    const lines = pairs.map((p) => {
+        const gap = Math.abs(p.diff);
+        const verdict = p.diff < 0 ? `${gap} cm too small` : `${gap} cm too large`;
+        return `${FIT_LABELS[p.key]}: body ${Math.round(p.body)} cm, garment ${Math.round(p.garment)} cm ` +
+            `(${gap < 2 ? 'matches' : verdict})`;
+    });
+
+    const parts = [`Measured garment against the body -- ${lines.join('; ')}.`];
+
+    const tight = pairs.filter((p) => p.diff <= -3).sort((a, b) => a.diff - b.diff);
+    const loose = pairs.filter((p) => p.diff >= 6);
+
+    if (tight.length) {
+        const worst = tight[0];
+        parts.push(
+            `This garment is genuinely too small at the ${tight.map((p) => FIT_LABELS[p.key]).join(' and ')} ` +
+            `-- ${Math.abs(worst.diff)} cm short at the ${FIT_LABELS[worst.key]}. It MUST look too small: ` +
+            'the fabric stretches across the body, seams pull taut, buttons strain and gape, and the ' +
+            'flesh presses visibly against the cloth. Do not enlarge, resize or re-cut the garment to ' +
+            'make it fit, and do not hide the gap with folds or shadow.'
+        );
+    } else if (loose.length && loose.length === pairs.length) {
+        parts.push(
+            'Every measurement is larger than the body, so this garment is oversized on it. Let it ' +
+            'hang loose with visible excess fabric and dropped shoulders rather than tailoring it in.'
+        );
+    } else {
+        parts.push('These measurements are close, so the garment should sit as a normal fit.');
+    }
+
+    return parts.join(' ');
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function retryAfterMs(header) {
@@ -553,7 +641,10 @@ export default async function handler(req, res) {
         }
         const images = [person, ...garments];
         validateImages(images);
-        const prompt = buildPrompt(body.prompt, garments.length);
+        // The client sends the numbers, not a sentence: the comparison between
+        // body and garment is arithmetic and belongs on the server.
+        const fit = fitInstruction(body.bodyMeasurements, body.garmentMeasurements);
+        const prompt = buildPrompt(body.prompt, garments.length) + (fit ? ' ' + fit : '');
 
         // Check the allowance BEFORE spending anything at the provider.
         const db = admin.firestore();

@@ -98,7 +98,11 @@ module.exports = async (req, res) => {
             return res.status(400).json({ success: false, error: 'No image was sent.' });
         }
 
-        const requestedType = body.referenceType === 'eye' ? 'eye' : 'button';
+        // A buyer holding an AA battery, a ruler or an A4 sheet gives a far
+        // better scale than a button, so those are accepted first-class. Button
+        // and eye remain the fallback for studio photos that have none of them.
+        const REFERENCE_TYPES = ['button', 'eye', 'battery_aa', 'ruler_30cm', 'a4_paper'];
+        const requestedType = REFERENCE_TYPES.includes(body.referenceType) ? body.referenceType : 'button';
 
         // A seller who knows the button size can state it; otherwise the model
         // reads it off the photo and we report what it found.
