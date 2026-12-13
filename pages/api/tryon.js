@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import { admin, verifyFirebaseRequest } from '../../lib/supabase';
 import wavespeedTryOn from '../../lib/tryon-wavespeed';
 import { measureGarment } from '../../lib/garment-measure';
+import { measureBody } from '../../lib/body-measure';
 
 /**
  * Virtual try-on via AvalAI (OpenAI-SDK compatible).
@@ -661,26 +662,55 @@ export default async function handler(req, res) {
         let garmentMeasurements = body.garmentMeasurements && Object.keys(body.garmentMeasurements).length
             ? body.garmentMeasurements
             : null;
-        if (!garmentMeasurements) {
-            const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
-            if (geminiKey && geminiKey !== 'YOUR_GEMINI_API_KEY') {
-                try {
-                    const measured = await measureGarment({
-                        imageBase64: garments[0],
-                        referenceType: 'auto',
-                        apiKey: geminiKey
-                    });
-                    if (measured) garmentMeasurements = measured.result.measurements;
-                } catch (error) {
-                    // A try-on without a measured garment is still a try-on.
-                    console.error('try-on: garment measurement failed:', error.message);
-                }
-            }
+
+        const typedBody = body.bodyMeasurements && Object.keys(body.bodyMeasurements).length
+            ? body.bodyMeasurements
+            : {};
+        const missingBody = FIT_FIELDS.some((field) => !(Number(typedBody[field]) > 0));
+
+        const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+        const canMeasure = geminiKey && geminiKey !== 'YOUR_GEMINI_API_KEY';
+
+        // Both measurements run at once. In sequence they would eat 30 s of the
+        // 60 s function budget before the render even starts.
+        const [garmentMeasured, bodyMeasured] = await Promise.all([
+            (!garmentMeasurements && canMeasure)
+                ? measureGarment({ imageBase64: garments[0], referenceType: 'auto', apiKey: geminiKey })
+                    .catch((error) => {
+                        // A try-on without a measured garment is still a try-on.
+                        console.error('try-on: garment measurement failed:', error.message);
+                        return null;
+                    })
+                : null,
+            (missingBody && canMeasure)
+                ? measureBody({ imageBase64: person, apiKey: geminiKey })
+                    .catch((error) => {
+                        console.error('try-on: body measurement failed:', error.message);
+                        return null;
+                    })
+                : null
+        ]);
+
+        if (!garmentMeasurements && garmentMeasured) {
+            garmentMeasurements = garmentMeasured.result.measurements;
+        }
+
+        // What the person typed always wins; the photo only fills the gaps they
+        // left. Overwriting a typed number with a guess from a selfie would be
+        // the worst of both.
+        const bodyMeasurements = Object.assign(
+            {},
+            bodyMeasured ? bodyMeasured.measurements : {},
+            typedBody
+        );
+        if (bodyMeasured) {
+            console.log(`try-on: body measured from ${bodyMeasured.reference || 'the photo'} ` +
+                `(confidence ${bodyMeasured.confidence}); ${Object.keys(typedBody).length} fields typed`);
         }
 
         // The client sends the numbers, not a sentence: the comparison between
         // body and garment is arithmetic and belongs on the server.
-        const fit = fitInstruction(body.bodyMeasurements, garmentMeasurements);
+        const fit = fitInstruction(bodyMeasurements, garmentMeasurements);
         const prompt = buildPrompt(body.prompt, garments.length) + (fit ? ' ' + fit : '');
 
         let generated;
