@@ -148,36 +148,56 @@ async function allowedImageModels(key) {
 }
 
 /**
- * AvalAI answers 401 for a bad key and 403 for a model the account cannot use.
- * "The image service is not configured correctly" covered both and told nobody
- * anything, so say which one it is, and for a 403, which models do work.
- * Only the shape of the key is inspected -- the value never leaves the server.
+ * AvalAI explains a refusal in its response body and we were throwing that away,
+ * which left "403" as the whole story. Pull the one human sentence out of it.
+ * Only the message field is read -- never the request echoed back.
  */
-function keyProblemMessage(status, model, allowedModels) {
+function upstreamReason(raw) {
+    try {
+        const parsed = JSON.parse(raw);
+        const err = parsed && parsed.error;
+        const message = (err && typeof err === 'object' ? err.message : err) || (parsed && parsed.message);
+        if (typeof message === 'string' && message.trim()) return message.trim().slice(0, 240);
+    } catch (error) {
+        // not JSON
+    }
+    return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+/**
+ * AvalAI answers 401 for a bad key and 403 for something the account is not
+ * allowed to do. Both used to read "The image service is not configured
+ * correctly", which is a sentence that helps nobody. Now the message says which
+ * status it was, what the account can reach, and what AvalAI actually said.
+ */
+function keyProblemMessage(status, model, allowedModels, raw) {
     const which = model ? ` ${model}` : ' this model';
+    const reason = raw ? upstreamReason(raw) : '';
+    const said = reason ? ` AvalAI said: "${reason}".` : '';
+
     if (status === 403) {
-        const base = `AvalAI refused${which} for your account (403). The key is valid.`;
+        const base = `AvalAI refused${which} for your account (403).${said}`;
         if (allowedModels && allowedModels.length) {
-            return `${base} Models this key can reach: ${allowedModels.join(', ')}. ` +
-                'Set TRYON_MODEL to one of those in Vercel and redeploy.';
+            return `${base} The key lists these image models: ${allowedModels.join(', ')} -- but the ` +
+                'listing is only a catalogue, it does not prove the account may use them.';
         }
-        return `${base} The account exposes no image models at this access level, so raise it on ` +
-            'chat.avalai.ir/platform before trying again.';
+        return `${base} No image models are listed for this key at all.`;
     }
 
-    const raw = String(process.env.avalai || '');
-    const key = raw.trim();
+    const rawKey = String(process.env.avalai || '');
+    const key = rawKey.trim();
     const problems = [];
-    if (key.length !== raw.length) problems.push('it has a leading or trailing space');
+    if (key.length !== rawKey.length) problems.push('it has a leading or trailing space');
     if (/^["'`]|["'`]$/.test(key)) problems.push('it is wrapped in quotes');
     if (/\s/.test(key)) problems.push('it contains a space or line break');
     if (key.length < 20) problems.push(`it is only ${key.length} characters long`);
 
+    const alsoSaid = said ? ` AvalAI said: "${reason}".` : '';
     if (problems.length) {
-        return `AvalAI rejected the key (401): ${problems.join(', ')}. Fix it in Vercel and redeploy.`;
+        return `AvalAI rejected the key (401): ${problems.join(', ')}.${alsoSaid} Fix it in Vercel and redeploy.`;
     }
-    return 'AvalAI rejected the key (401). Copy it again from chat.avalai.ir/platform and paste it ' +
-        'into Vercel with no quotes and no spaces.';
+    return 'AvalAI rejected the key (401).' + alsoSaid +
+        ' Copy it again from chat.avalai.ir/platform and paste it into Vercel with no quotes and no spaces.';
 }
 function apiKey() {
     // Deliberately lowercase, matching the name in Vercel. No fallback to an
@@ -411,7 +431,7 @@ async function generateWithRetry({ key, images, prompt, uid, startedAt, model })
             }
             if (status === 401 || status === 403) {
                 const allowed = status === 403 ? await allowedImageModels(key) : [];
-                throw new ApiError(503, 'PROVIDER_AUTH', keyProblemMessage(status, model, allowed), status);
+                throw new ApiError(503, 'PROVIDER_AUTH', keyProblemMessage(status, model, allowed, raw), status);
             }
             throw new ApiError(502, 'PROVIDER_REJECTED', 'The image service could not process these photos.');
         }
@@ -545,10 +565,13 @@ export default async function handler(req, res) {
             generated = await generateWithRetry({ key, images, prompt, uid, startedAt, model: MODEL });
         } catch (error) {
             // A rejected request usually means this model does not accept the
-            // shape we send, or the account's access level does not cover it.
-            // One retry on the known-good model keeps try-on alive instead of
-            // handing the user a dead button.
-            if ((error.code === 'PROVIDER_REJECTED' || error.code === 'PROVIDER_AUTH') && MODEL !== FALLBACK_MODEL) {
+            // shape we send. One retry on the known-good model keeps try-on
+            // alive instead of handing the user a dead button.
+            //
+            // A 403 is deliberately NOT retried: it is an account-level denial
+            // that applies to every model, so a second call only burns a round
+            // trip and replaces the first model's explanation with the second's.
+            if (error.code === 'PROVIDER_REJECTED' && MODEL !== FALLBACK_MODEL) {
                 console.warn(`try-on: ${MODEL} rejected the request, falling back to ${FALLBACK_MODEL}`);
                 usedModel = FALLBACK_MODEL;
                 generated = await generateWithRetry({ key, images, prompt, uid, startedAt, model: FALLBACK_MODEL });
