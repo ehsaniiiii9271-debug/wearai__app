@@ -54,9 +54,9 @@
     { id: 'slider_tier_3', min: 500000, max: 5000000, step: 10000 }
   ];
 
-  // Set this when the support address is ready. Until then the Contact button
-  // says so instead of opening an empty mail window.
-  const CONTACT_EMAIL = '';
+  // Shown by the Contact us button on the Slider tab, and the same address the
+  // Settings screen already lists.
+  const CONTACT_EMAIL = 'im.wearai@gmail.com';
 
   const BULK_PLANS = [
     { id: 'bulk_300', title: '300 Codes', price: '$300', amount: '300' },
