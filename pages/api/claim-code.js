@@ -193,14 +193,15 @@ module.exports = async (req, res) => {
                 return res.status(403).json({ error: 'The signed-in account does not match the address being claimed.' });
             }
 
-            // Google sign-ins arrive with a confirmed address; an email/password
-            // account does not, and there is no way to confirm it without a
-            // sending domain. Requiring it by default would dead-end every buyer
-            // who has no Google account, so it is opt-in: set
-            // REQUIRE_VERIFIED_EMAIL=true once a provider is configured and you
-            // would rather only accept Google (or already-confirmed) accounts.
-            if (process.env.REQUIRE_VERIFIED_EMAIL === 'true' && decoded?.email_verified !== true) {
-                return res.status(403).json({ error: 'Confirm your email address first, or sign in with Google.' });
+            // An unconfirmed address proves nothing: anyone can type someone
+            // else's email at sign-up. The page sends a 6-digit code to that
+            // mailbox (send-email-code / verify-email-code), and only a verified
+            // account gets a paid code. Google sign-ins arrive verified.
+            if (decoded?.email_verified !== true) {
+                return res.status(403).json({
+                    error: 'Confirm your email address first, or sign in with Google.',
+                    code: 'EMAIL_NOT_VERIFIED'
+                });
             }
 
             return issueCode({ publicKey, email, res });

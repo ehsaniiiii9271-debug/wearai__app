@@ -142,6 +142,16 @@ function renderForm({ sellerName, publicKey }) {
       <button id="google" type="button" data-i18n="google">Sign in with Google</button>
     </div>
 
+    <div id="step-verify" hidden>
+      <p class="hint">We sent a 6-digit code to <strong id="verify-email"></strong></p>
+      <div class="field">
+        <label for="verify-code">Confirmation code</label>
+        <input id="verify-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" />
+      </div>
+      <button id="verify-submit">Verify email</button>
+      <button id="verify-resend" type="button">Resend code</button>
+    </div>
+
     <div id="step-code" hidden>
       <p class="hint"><span data-i18n="signedInAs">Signed in as</span> <strong id="who"></strong></p>
       <div class="code" id="codeValue"></div>
@@ -192,6 +202,11 @@ function renderForm({ sellerName, publicKey }) {
         var nameField = document.getElementById('name-field');
         var tabLogin = document.getElementById('tab-login');
         var tabSignup = document.getElementById('tab-signup');
+        var stepVerify = document.getElementById('step-verify');
+        var verifyEmailEl = document.getElementById('verify-email');
+        var verifyCodeEl = document.getElementById('verify-code');
+        var verifySubmitEl = document.getElementById('verify-submit');
+        var verifyResendEl = document.getElementById('verify-resend');
 
         function setMessage(text, kind) {
           outEl.textContent = text || '';
@@ -201,6 +216,7 @@ function renderForm({ sellerName, publicKey }) {
         function show(step) {
           stepAuth.hidden = step !== 'auth';
           stepCode.hidden = step !== 'code';
+          if (stepVerify) stepVerify.hidden = step !== 'verify';
         }
 
         function describe(err) {
@@ -222,11 +238,70 @@ function renderForm({ sellerName, publicKey }) {
           return (err && err.message) || 'Something went wrong. Please try again.';
         }
 
+        // A code is only handed out to a confirmed address. Google sign-ins
+        // arrive verified; email/password accounts get a 6-digit code mailed.
+        function afterAuth(user) {
+          if (user && user.emailVerified) return claim(user, false);
+          return startVerify(user);
+        }
+
+        function startVerify(user) {
+          show('verify');
+          if (verifyEmailEl) verifyEmailEl.textContent = (user && user.email) || '';
+          setMessage('Sending a code to your email...');
+          return user.getIdToken().then(function (token) {
+            return fetch('/api/send-email-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+              body: JSON.stringify({})
+            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
+          }).then(function (res) {
+            if (!res.ok || !res.data || res.data.success !== true) {
+              setMessage((res.data && res.data.error) || 'We could not send the code.', 'error');
+              return;
+            }
+            setMessage('Enter the 6-digit code we sent to ' + ((user && user.email) || 'your email') + '.');
+          }).catch(function () { setMessage('Could not reach the server. Please try again.', 'error'); });
+        }
+
+        function submitVerify() {
+          if (busy) return;
+          var user = auth.currentUser;
+          if (!user) { show('auth'); return; }
+          var code = (verifyCodeEl.value || '').replace(/\D/g, '');
+          if (code.length !== 6) { setMessage('Enter the 6-digit code from your email.', 'error'); return; }
+          busy = true;
+          verifySubmitEl.disabled = true;
+          setMessage('Checking the code...');
+          user.getIdToken().then(function (token) {
+            return fetch('/api/verify-email-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+              body: JSON.stringify({ code: code })
+            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
+          }).then(function (res) {
+            busy = false;
+            verifySubmitEl.disabled = false;
+            if (!res.ok || !res.data || res.data.success !== true) {
+              setMessage((res.data && res.data.error) || 'That code is not correct.', 'error');
+              return;
+            }
+            setMessage('Email confirmed. Getting your code...');
+            return user.reload().then(function () { return claim(user, true); });
+          }).catch(function () {
+            busy = false;
+            verifySubmitEl.disabled = false;
+            setMessage('Could not reach the server. Please try again.', 'error');
+          });
+        }
+
         // The code is issued against the signed-in account, and the server checks
         // that the token really belongs to the address being claimed.
-        function claim(user) {
+        function claim(user, force) {
           setMessage('Getting your code...');
-          return user.getIdToken().then(function (token) {
+          // force=true after verification: the cached token still says
+          // email_verified=false, and the server reads that claim.
+          return user.getIdToken(force === true).then(function (token) {
             return fetch('/api/claim-code', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
@@ -304,7 +379,7 @@ function renderForm({ sellerName, publicKey }) {
               })
             : auth.signInWithEmailAndPassword(email, password);
 
-          action.then(function (cred) { return claim(cred.user); })
+          action.then(function (cred) { return afterAuth(cred.user); })
             .catch(function (err) {
               busy = false;
               submitEl.disabled = false;
@@ -319,7 +394,7 @@ function renderForm({ sellerName, publicKey }) {
           setMessage('Opening Google...');
           var provider = new window.firebase.auth.GoogleAuthProvider();
           auth.signInWithPopup(provider).then(function (result) {
-            return claim(result.user);
+            return afterAuth(result.user);
           }).catch(function (err) {
             var code = (err && err.code) || '';
             // Embedded pages cannot do Google sign-in; send the buyer to the
@@ -354,6 +429,13 @@ function renderForm({ sellerName, publicKey }) {
           tabSignup.addEventListener('click', function () { mode = 'signup'; paint(); });
           toggleEl.addEventListener('click', function () { mode = mode === 'signup' ? 'login' : 'signup'; paint(); });
           submitEl.addEventListener('click', submit);
+          if (verifySubmitEl) verifySubmitEl.addEventListener('click', submitVerify);
+          if (verifyResendEl) verifyResendEl.addEventListener('click', function () {
+            if (auth && auth.currentUser) startVerify(auth.currentUser);
+          });
+          if (verifyCodeEl) verifyCodeEl.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') submitVerify();
+          });
           googleEl.addEventListener('click', google);
           passwordEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
           eyeEl.addEventListener('click', function () {
@@ -384,7 +466,7 @@ function renderForm({ sellerName, publicKey }) {
           // Already signed in on this device (a returning buyer, or the seller
           // checking their own link): go straight to the code.
           if (auth.currentUser && auth.currentUser.email) {
-            claim(auth.currentUser);
+            afterAuth(auth.currentUser);
           }
         }
         boot();
