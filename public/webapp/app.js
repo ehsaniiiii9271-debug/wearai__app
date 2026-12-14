@@ -100,6 +100,120 @@
     { name: 'Türkçe', code: 'tr' }
   ];
 
+  /* ------------------------------------------------------------------------ */
+  /* i18n                                                                      */
+  /* ------------------------------------------------------------------------ */
+  // t(key, english) returns a translation when one exists and the English
+  // literal otherwise. That fallback is the whole safety property: a screen
+  // that has not been translated yet cannot break, it just reads in English.
+  // Nothing here can throw for a missing key, so translations can be added one
+  // screen at a time without touching the screens that already work.
+
+  const RTL_LANGS = ['ar', 'fa', 'he', 'ur'];
+
+  const TRANSLATIONS = {
+    // English is the source: the literals in the code already are English.
+    en: {},
+
+    es: {
+      'settings.title': 'Ajustes',
+      'settings.darkMode': 'Modo oscuro',
+      'settings.darkModeDesc': 'Cambiar entre tema claro y oscuro',
+      'settings.language': 'Idioma de la app',
+      'settings.languageDesc': 'Selecciona tu idioma preferido',
+      'settings.apk': 'Descargar la app de Android',
+      'settings.apkDesc': 'Obtén el APK nativo de WearAI para Android.',
+      'settings.contact': 'Contáctanos',
+      'settings.update': 'Buscar actualizaciones',
+      'settings.updateDesc': 'Comprueba si hay una versión más reciente',
+      'settings.logout': 'CERRAR SESIÓN',
+      'settings.langSet': 'Idioma cambiado a'
+    },
+
+    fr: {
+      'settings.title': 'Réglages',
+      'settings.darkMode': 'Mode sombre',
+      'settings.darkModeDesc': 'Basculer entre thème clair et sombre',
+      'settings.language': "Langue de l'application",
+      'settings.languageDesc': 'Choisissez votre langue préférée',
+      'settings.apk': "Télécharger l'application Android",
+      'settings.apkDesc': "Obtenez l'APK natif WearAI pour Android.",
+      'settings.contact': 'Contactez-nous',
+      'settings.update': 'Rechercher une mise à jour',
+      'settings.updateDesc': 'Vérifiez si une version plus récente est disponible',
+      'settings.logout': 'SE DÉCONNECTER',
+      'settings.langSet': 'Langue définie sur'
+    },
+
+    de: {
+      'settings.title': 'Einstellungen',
+      'settings.darkMode': 'Dunkelmodus',
+      'settings.darkModeDesc': 'Zwischen hellem und dunklem Design wechseln',
+      'settings.language': 'App-Sprache',
+      'settings.languageDesc': 'Wähle deine bevorzugte Sprache',
+      'settings.apk': 'Android-App herunterladen',
+      'settings.apkDesc': 'Hol dir die native WearAI-APK für Android.',
+      'settings.contact': 'Kontakt',
+      'settings.update': 'Nach Updates suchen',
+      'settings.updateDesc': 'Prüfe, ob eine neuere Version verfügbar ist',
+      'settings.logout': 'ABMELDEN',
+      'settings.langSet': 'Sprache gesetzt auf'
+    },
+
+    ar: {
+      'settings.title': 'الإعدادات',
+      'settings.darkMode': 'الوضع الداكن',
+      'settings.darkModeDesc': 'التبديل بين المظهر الفاتح والداكن',
+      'settings.language': 'لغة التطبيق',
+      'settings.languageDesc': 'اختر لغتك المفضلة',
+      'settings.apk': 'تنزيل تطبيق أندرويد',
+      'settings.apkDesc': 'احصل على تطبيق WearAI الأصلي لأجهزة أندرويد.',
+      'settings.contact': 'تواصل معنا',
+      'settings.update': 'التحقق من التحديثات',
+      'settings.updateDesc': 'تحقق من توفر إصدار أحدث',
+      'settings.logout': 'تسجيل الخروج',
+      'settings.langSet': 'تم تغيير اللغة إلى'
+    },
+
+    tr: {
+      'settings.title': 'Ayarlar',
+      'settings.darkMode': 'Karanlık Mod',
+      'settings.darkModeDesc': 'Açık ve koyu tema arasında geçiş yap',
+      'settings.language': 'Uygulama Dili',
+      'settings.languageDesc': 'Tercih ettiğin dili seç',
+      'settings.apk': 'Android Uygulamasını İndir',
+      'settings.apkDesc': "Android telefonlar için yerel WearAI APK'sını edin.",
+      'settings.contact': 'Bize Ulaşın',
+      'settings.update': 'Güncellemeyi Kontrol Et',
+      'settings.updateDesc': 'Daha yeni bir sürüm olup olmadığını kontrol et',
+      'settings.logout': 'ÇIKIŞ YAP',
+      'settings.langSet': 'Dil şu şekilde ayarlandı:'
+    }
+  };
+
+  function activeLang() {
+    const saved = S.lang || 'system';
+    if (saved !== 'system') return saved;
+    const browser = String(navigator.language || 'en').slice(0, 2).toLowerCase();
+    return LANGUAGES.some((l) => l.code === browser) ? browser : 'en';
+  }
+
+  // Never throws, never returns undefined: an unknown key falls back to the
+  // English literal the caller passed in.
+  function t(key, english) {
+    const dict = TRANSLATIONS[activeLang()];
+    const value = dict && dict[key];
+    return typeof value === 'string' && value ? value : english;
+  }
+
+  // Arabic reads right to left; the layout has to follow or the text runs off.
+  function applyLanguage() {
+    const lang = activeLang();
+    const rtl = RTL_LANGS.includes(lang);
+    document.documentElement.lang = lang;
+    document.documentElement.dir = rtl ? 'rtl' : 'ltr';
+  }
+
   // SignatureCaptureScreen tiers (Config.kt payment URLs)
   const TIERS = [
     { id: 'standard', price: '$30', url: 'https://nowpayments.io/payment/?iid=4400834463&paymentId=5383912855',
@@ -3276,44 +3390,44 @@
   /* ------------------------------------------------------------------ Settings */
   Views.settings = function () {
     setScreen(
-      '<div class="screen">' + topbar({ plain: true, left: backBtn('home'), small: true, title: 'Settings' }) +
+      '<div class="screen">' + topbar({ plain: true, left: backBtn('home'), small: true, title: t('settings.title', 'Settings') }) +
       '<div class="screen-body narrow">' +
 
       '<div class="card"><div class="row between">' +
       '<div class="row"><span class="gold" style="font-size:20px">' + (S.darkTheme ? '&#9790;' : '&#9728;') + '</span>' +
-      '<div style="margin-left:16px"><div class="body-2 bold">Dark Mode</div>' +
-      '<div class="body-3">Switch between light and dark theme</div></div></div>' +
+      '<div style="margin-left:16px"><div class="body-2 bold">' + t('settings.darkMode', 'Dark Mode') + '</div>' +
+      '<div class="body-3">' + t('settings.darkModeDesc', 'Switch between light and dark theme') + '</div></div></div>' +
       '<input type="checkbox" id="st-dark"' + (S.darkTheme ? ' checked' : '') + ' style="width:44px;height:26px">' +
       '</div></div>' +
 
       '<div class="card"><div class="row"><span class="gold" style="font-size:20px">&#127760;</span>' +
-      '<div style="margin-left:16px"><div class="body-2 bold">App Language</div>' +
-      '<div class="body-3">Select your preferred language</div></div></div>' +
+      '<div style="margin-left:16px"><div class="body-2 bold">' + t('settings.language', 'App Language') + '</div>' +
+      '<div class="body-3">' + t('settings.languageDesc', 'Select your preferred language') + '</div></div></div>' +
       '<select class="select" id="st-lang" style="margin-top:16px">' +
       LANGUAGES.map((l) => '<option value="' + l.code + '"' + (S.lang === l.code ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('') +
       '</select></div>' +
 
       '<button class="card apk-row" id="st-apk">' +
       '<span style="font-size:24px">&#129302;</span>' +
-      '<span class="grow"><span class="body-2 bold" style="display:block">Download the Android App</span>' +
-      '<span class="body-3">Get the native WearAI APK for Android phones.</span></span>' +
+      '<span class="grow"><span class="body-2 bold" style="display:block">' + t('settings.apk', 'Download the Android App') + '</span>' +
+      '<span class="body-3">' + t('settings.apkDesc', 'Get the native WearAI APK for Android phones.') + '</span></span>' +
       '<span class="muted">&#8250;</span></button>' +
 
       '<button class="card apk-row" id="st-contact">' +
       '<span style="font-size:24px">&#9993;</span>' +
-      '<span class="grow"><span class="body-2 bold" style="display:block">Contact Us</span>' +
+      '<span class="grow"><span class="body-2 bold" style="display:block">' + t('settings.contact', 'Contact Us') + '</span>' +
       '<span class="body-3">' + esc(FEEDBACK_EMAIL) + '</span></span>' +
       '<span class="muted">&#8250;</span></button>' +
 
       '<button class="card apk-row" id="st-update">' +
       '<span style="font-size:24px">&#128260;</span>' +
-      '<span class="grow"><span class="body-2 bold" style="display:block">Check for Update</span>' +
-      '<span class="body-3">Check if a newer version is available</span></span>' +
+      '<span class="grow"><span class="body-2 bold" style="display:block">' + t('settings.update', 'Check for Update') + '</span>' +
+      '<span class="body-3">' + t('settings.updateDesc', 'Check if a newer version is available') + '</span></span>' +
       '<span class="muted">&#8250;</span></button>' +
 
       '<button class="card apk-row" id="st-logout" style="justify-content:center">' +
       '<span style="color:var(--error);font-size:20px">&#128682;</span>' +
-      '<span class="body-2 bold" style="color:var(--error)">LOG OUT</span></button>' +
+      '<span class="body-2 bold" style="color:var(--error)">' + t('settings.logout', 'LOG OUT') + '</span></button>' +
 
       '<div style="height:32px"></div></div></div>'
     );
@@ -3328,7 +3442,11 @@
       S.lang = e.target.value;
       store.set('app_language', S.lang);
       const name = (LANGUAGES.find((l) => l.code === S.lang) || {}).name || S.lang;
-      toast('Language set to ' + name, 'ok');
+      // Repaint, or the screen keeps the old language until the next visit --
+      // which is exactly what made the selector look broken.
+      applyLanguage();
+      Views.settings();
+      toast(t('settings.langSet', 'Language set to') + ' ' + name, 'ok');
     };
     $('#st-apk').onclick = downloadApk;
     $('#st-contact').onclick = () => {
@@ -3407,6 +3525,7 @@
     bannerEl = document.getElementById('apk-banner-root');
 
     applyTheme();
+    applyLanguage(); // sets lang and, for Arabic, dir="rtl"
     bannerEl.innerHTML = apkBanner();
     bindApkBanner();
 
