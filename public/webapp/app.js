@@ -952,7 +952,7 @@
 
     // Make sure the acceptance is on the server before the photo leaves. The
     // tick is remembered locally, so a returning user may have skipped it.
-    if (!S.consentRecorded) S.consentRecorded = await recordConsent();
+    if (S.termsAccepted && !S.consentRecorded) S.consentRecorded = await recordConsent();
 
     tryOnInFlight = true;
     navigate('processing');
@@ -1562,10 +1562,27 @@
     $$('[data-htab]', appEl).forEach((t) => {
       t.onclick = () => { S.homeTab = parseInt(t.dataset.htab, 10); paintHome(); };
     });
+    const hmTerms = $('#hm-terms');
+    if (hmTerms) hmTerms.onchange = () => {
+      S.termsAccepted = hmTerms.checked;
+      store.setBool('terms_accepted', S.termsAccepted);
+      if (S.termsAccepted) recordConsent().then((ok) => { S.consentRecorded = ok; });
+      paintHome();
+    };
+    const hmTermsToggle = $('#hm-terms-toggle');
+    if (hmTermsToggle) hmTermsToggle.onclick = () => {
+      S.termsOpen = !S.termsOpen;
+      paintHome();
+    };
     const redeem = $('#hm-redeem');
     if (redeem) redeem.onclick = async () => {
       const code = ($('#hm-code') || {}).value || '';
       if (!code.trim()) return;
+      if (!S.termsAccepted) {
+        toast(t('tryon.termsNeed', 'Please accept the Terms first.'), 'err');
+        return;
+      }
+      if (!S.consentRecorded) S.consentRecorded = await recordConsent();
       await redeemReferralCode(code, S.user ? S.user.uid : null);
       paintHome();
     };
@@ -1699,6 +1716,25 @@
           '<p class="body-2 bold" style="margin:0 0 8px">Have a referral code?</p>' +
           '<div class="row gap-sm"><input class="input plain" id="hm-code" placeholder="Enter Code" style="text-transform:uppercase" value="' + esc(S.params.code || '') + '">' +
           '<button class="btn sm flat" id="hm-redeem">Redeem</button></div>' +
+          // The terms are accepted here, before a code can be redeemed: the
+          // photos leave the device for a third-party AI server, so the person
+          // sending them should have agreed before they get access.
+          '<div class="row" style="gap:10px;align-items:flex-start;margin-top:14px;text-align:left">' +
+          '<input type="checkbox" id="hm-terms"' + (S.termsAccepted ? ' checked' : '') +
+          ' style="width:20px;height:20px;margin-top:2px;flex:0 0 auto;accent-color:var(--primary)">' +
+          '<div class="grow">' +
+          '<div class="row between" style="gap:8px">' +
+          '<span class="body-3" id="hm-terms-short">' +
+          esc(t('tryon.termsShort', 'I agree: photos are sent to AI servers')) + '</span>' +
+          '<button class="icon-btn ghost" id="hm-terms-toggle" aria-label="Terms" aria-expanded="' + (S.termsOpen ? 'true' : 'false') + '"' +
+          ' style="padding:0 4px;flex:0 0 auto">' + (S.termsOpen ? '&#9650;' : '&#9660;') + '</button>' +
+          '</div>' +
+          '<p class="tiny muted" id="hm-terms-full" style="display:' + (S.termsOpen ? 'block' : 'none') + ';margin:8px 0 0">' +
+          esc(t('tryon.termsFull', 'WearAI takes no responsibility for the photos you upload or receive. ' +
+            'To create the try-on image your photos are sent to third-party AI servers (AvalAI, OpenAI, ' +
+            'Google Gemini, WaveSpeed). WearAI does not store them on its own servers and has no access ' +
+            'to the copies processed there.')) + '</p>' +
+          '</div></div>' +
           (S.referralMessage
             ? '<p class="tiny ' + (/success/i.test(S.referralMessage) ? 'success' : 'error') + '" style="margin:8px 0 0">' + esc(S.referralMessage) + '</p>'
             : '') +
@@ -2136,29 +2172,7 @@
       '</div>' +
 
       '<div style="height:24px"></div>' +
-      // The terms sit above the button, one line, expandable. Generate stays
-      // locked until the box is ticked: the photos leave this device for a
-      // third-party AI server, and the person sending them should know that
-      // before, not after.
-      '<div class="card" style="margin-bottom:12px;padding:12px 14px">' +
-      '<div class="row" style="gap:10px;align-items:flex-start">' +
-      '<input type="checkbox" id="at-terms"' + (S.termsAccepted ? ' checked' : '') +
-      ' style="width:20px;height:20px;margin-top:2px;flex:0 0 auto;accent-color:var(--primary)">' +
-      '<div class="grow">' +
-      '<div class="row between" style="gap:8px">' +
-      '<span class="body-3" id="at-terms-short">' +
-      esc(t('tryon.termsShort', 'I agree: photos are sent to AI servers')) + '</span>' +
-      '<button class="icon-btn ghost" id="at-terms-toggle" aria-label="Terms" aria-expanded="' + (S.termsOpen ? 'true' : 'false') + '"' +
-      ' style="padding:0 4px;flex:0 0 auto">' + (S.termsOpen ? '&#9650;' : '&#9660;') + '</button>' +
-      '</div>' +
-      '<p class="tiny muted" id="at-terms-full" style="display:' + (S.termsOpen ? 'block' : 'none') + ';margin:8px 0 0">' +
-      esc(t('tryon.termsFull', 'WearAI takes no responsibility for the photos you upload or receive. ' +
-        'To create the try-on image your photos are sent to third-party AI servers (AvalAI, OpenAI, ' +
-        'Google Gemini, WaveSpeed). WearAI does not store them on its own servers and has no access ' +
-        'to the copies processed there.')) + '</p>' +
-      '</div></div></div>' +
-
-      '<button class="btn full" id="at-generate"' + (S.photo && S.clothes.length && S.termsAccepted ? '' : ' disabled') + '>&#127912; Generate Try-On</button>' +
+      '<button class="btn full" id="at-generate"' + (S.photo && S.clothes.length ? '' : ' disabled') + '>&#127912; Generate Try-On</button>' +
       (S.result ? '<div class="card" style="margin-top:24px;padding:0;overflow:hidden"><img src="' + S.result + '" style="width:100%;display:block" alt="Result"></div>' : '') +
       '<p class="tiny muted center" style="margin:16px 0 0">&#128161; Tip: For best results, use clear, well-lit photos</p>' +
       '</div></div>'
@@ -2172,26 +2186,7 @@
       'the AI only uses the numbers you enter here. Filling them in is what lets the result show a ' +
       'garment as genuinely too tight or too loose.');
 
-    const termsBox = $('#at-terms');
-    if (termsBox) termsBox.onchange = () => {
-      S.termsAccepted = termsBox.checked;
-      store.setBool('terms_accepted', S.termsAccepted);
-      // Record it the moment it is ticked, so the evidence exists even if they
-      // close the tab before pressing Generate.
-      if (S.termsAccepted) recordConsent().then((ok) => { S.consentRecorded = ok; });
-      repaint(); // the Generate button's disabled state depends on this
-    };
-    const termsToggle = $('#at-terms-toggle');
-    if (termsToggle) termsToggle.onclick = () => {
-      S.termsOpen = !S.termsOpen;
-      repaint();
-    };
-
     $('#at-generate').onclick = async () => {
-      if (!S.termsAccepted) {
-        toast(t('tryon.termsNeed', 'Please accept the Terms first.'), 'err');
-        return;
-      }
       const measurements = readMeasurements('at');
       if (Object.keys(measurements).length) await saveBuyerMeasurements(measurements);
       await generateTryOn(measurements);
