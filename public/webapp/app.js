@@ -918,6 +918,25 @@
   // tap twice. One tap must mean exactly one image and exactly one credit.
   let tryOnInFlight = false;
 
+  // The terms version the server records against. Bump it when the text changes
+  // so an old acceptance stays attached to the wording the user actually read.
+  const TERMS_VERSION = '2026-12-14';
+
+  // Writes the acceptance to Firestore through /api/consent. Never blocks the
+  // try-on: if the request fails the tick still stands locally and the next
+  // generate retries.
+  async function recordConsent() {
+    try {
+      const token = await idToken();
+      if (!token) return false;
+      const res = await postJSON('/api/consent', { accepted: true, version: TERMS_VERSION },
+        { Authorization: 'Bearer ' + token });
+      return !!(res && res.success);
+    } catch (e) {
+      return false;
+    }
+  }
+
   async function generateTryOn(measurements) {
     if (tryOnInFlight) return;
     if (!S.photo) { toast('Please upload your full body photo!', 'err'); return; }
@@ -929,6 +948,10 @@
     const isBusinessFreeTrial = !isAdmin() && S.isSellerTestMode && S.freeTestRemaining > 0;
     if (isBusinessFreeTrial && S.clothes.length > FREE_TRIAL_MAX_CLOTHING) { navigate('paywall'); return; }
     if (!isBusinessFreeTrial && !canAccessFeatures() && S.freeTestRemaining <= 0) { navigate('paywall'); return; }
+
+    // Make sure the acceptance is on the server before the photo leaves. The
+    // tick is remembered locally, so a returning user may have skipped it.
+    if (!S.consentRecorded) S.consentRecorded = await recordConsent();
 
     tryOnInFlight = true;
     navigate('processing');
@@ -2152,6 +2175,9 @@
     if (termsBox) termsBox.onchange = () => {
       S.termsAccepted = termsBox.checked;
       store.setBool('terms_accepted', S.termsAccepted);
+      // Record it the moment it is ticked, so the evidence exists even if they
+      // close the tab before pressing Generate.
+      if (S.termsAccepted) recordConsent().then((ok) => { S.consentRecorded = ok; });
       repaint(); // the Generate button's disabled state depends on this
     };
     const termsToggle = $('#at-terms-toggle');
