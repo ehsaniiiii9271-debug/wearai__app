@@ -217,6 +217,7 @@ function renderForm({ sellerName, publicKey }) {
         function readVerifyCode() { return verifyBoxes.map(function (b) { return b.value || ''; }).join('').replace(/\\D/g, ''); }
         var verifySubmitEl = document.getElementById('verify-submit');
         var verifyResendEl = document.getElementById('verify-resend');
+        var linkMode = false;
 
         function setMessage(text, kind) {
           outEl.textContent = text || '';
@@ -266,6 +267,19 @@ function renderForm({ sellerName, publicKey }) {
               body: JSON.stringify({})
             }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
           }).then(function (res) {
+            if (res.data && res.data.code === 'EMAIL_NOT_CONFIGURED') {
+              // No mail provider configured: fall back to Firebase's own
+              // verification link, which needs no setup at all.
+              linkMode = true;
+              return user.sendEmailVerification().then(function () {
+                var otp = document.querySelector('.otp');
+                if (otp) otp.style.display = 'none';
+                if (verifySubmitEl) verifySubmitEl.textContent = 'I have clicked the link';
+                setMessage('We sent a verification link to ' + ((user && user.email) || 'your email') + '. Open it, then press the button below.');
+              }).catch(function () {
+                setMessage('Could not send the verification email.', 'error');
+              });
+            }
             if (!res.ok || !res.data || res.data.success !== true) {
               setMessage((res.data && res.data.error) || 'We could not send the code.', 'error');
               return;
@@ -278,6 +292,25 @@ function renderForm({ sellerName, publicKey }) {
           if (busy) return;
           var user = auth.currentUser;
           if (!user) { show('auth'); return; }
+          if (linkMode) {
+            busy = true;
+            verifySubmitEl.disabled = true;
+            setMessage('Checking...');
+            user.reload().then(function () {
+              busy = false;
+              verifySubmitEl.disabled = false;
+              if (user.emailVerified) {
+                setMessage('Email confirmed. Getting your code...');
+                return claim(user, true);
+              }
+              setMessage('Not confirmed yet. Open the link in your email, then press the button again.', 'error');
+            }).catch(function () {
+              busy = false;
+              verifySubmitEl.disabled = false;
+              setMessage('Could not check. Please try again.', 'error');
+            });
+            return;
+          }
           var code = readVerifyCode();
           if (code.length !== 6) { setMessage('Enter the 6-digit code from your email.', 'error'); return; }
           busy = true;
