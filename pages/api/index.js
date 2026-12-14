@@ -24,6 +24,24 @@ const PACK_CREDITS = {
     bulk_1000: 1000, bulk_1500: 1500, bulk_3000: 3000
 };
 
+/**
+ * The slider tab and the custom box have no fixed pack: the buyer picks the
+ * amount, so the credits cannot come from the table above. They are one per
+ * dollar -- the same ratio every listed pack already uses ($300 -> 300 codes).
+ *
+ * Without this an unknown pack id falls through to 0 credits, which would take
+ * the money and credit nothing.
+ */
+function creditsFor(packId, priceAmount) {
+    if (PACK_CREDITS[packId] !== undefined) return PACK_CREDITS[packId];
+    const id = String(packId || '');
+    if (id.startsWith('slider_tier_') || id === 'custom') {
+        const amount = Math.floor(Number(priceAmount) || 0);
+        return amount > 0 ? amount : 0;
+    }
+    return 0;
+}
+
 module.exports = async (req, res) => {
     if (req.method === 'GET') {
         const base = {
@@ -68,7 +86,7 @@ module.exports = async (req, res) => {
         const orderId = body.order_id;
         const uid = body.uid || "";
         const packId = body.pack_id || "";
-        const creditsToAdd = PACK_CREDITS[packId] || 0;
+        const creditsToAdd = creditsFor(packId, body.price_amount);
 
         if (orderId) {
             try {

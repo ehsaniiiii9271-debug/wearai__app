@@ -46,6 +46,18 @@
     { id: 'pack_3', title: 'Pack 3: 70 Codes', price: '$70', amount: '70' },
     { id: 'pack_4', title: 'Pack 4: 120 Codes', price: '$120', amount: '120' }
   ];
+  // Slider tab. Each tier is a price range; codes are one per dollar, the same
+  // ratio every existing pack already uses ($300 -> 300 codes).
+  const SLIDER_TIERS = [
+    { id: 'slider_tier_1', min: 5000, max: 50000, step: 500 },
+    { id: 'slider_tier_2', min: 70000, max: 300000, step: 1000 },
+    { id: 'slider_tier_3', min: 500000, max: 5000000, step: 10000 }
+  ];
+
+  // Set this when the support address is ready. Until then the Contact button
+  // says so instead of opening an empty mail window.
+  const CONTACT_EMAIL = '';
+
   const BULK_PLANS = [
     { id: 'bulk_300', title: '300 Codes', price: '$300', amount: '300' },
     { id: 'bulk_500', title: '500 Codes', price: '$500', amount: '500' },
@@ -397,6 +409,10 @@
     // Measured from the garment photo, in centimetres. Null until the buyer or
     // seller runs the measurement; the server compares it with the body.
     garmentMeasurements: null,
+    // Slider tab: the value picked on each tier, and whatever was typed into
+    // the custom box. Codes are 1 per dollar.
+    sliderValues: [5000, 70000, 500000],
+    customPrice: '',
     isSellerTestMode: false,
     isSellerPreview: false,
     pendingPack: null,
@@ -1402,6 +1418,44 @@
     $$('[data-vplan]', appEl).forEach((t) => {
       t.onclick = () => { S.bulkPlan = parseInt(t.dataset.vplan, 10); paintHome(); };
     });
+
+    // Slider tab. The value is written straight into the labels as the thumb
+    // moves -- repainting the whole home screen on every input event would make
+    // dragging stutter.
+    $$('[data-slider]', appEl).forEach((el) => {
+      el.oninput = () => {
+        const i = parseInt(el.dataset.slider, 10);
+        const value = Number(el.value) || 0;
+        S.sliderValues[i] = value;
+        const price = $('[data-slider-price="' + i + '"]', appEl);
+        const codes = $('[data-slider-codes="' + i + '"]', appEl);
+        const buy = $('[data-slider-buy="' + i + '"]', appEl);
+        if (price) price.textContent = '$' + value.toLocaleString('en-US');
+        if (codes) codes.textContent = value.toLocaleString('en-US') + ' Codes';
+        if (buy) buy.textContent = 'BUY \u00b7 $' + value.toLocaleString('en-US');
+      };
+    });
+    $$('[data-slider-buy]', appEl).forEach((b) => {
+      b.onclick = () => {
+        const i = parseInt(b.dataset.sliderBuy, 10);
+        const tier = SLIDER_TIERS[i];
+        if (!tier) return;
+        startSliderPayment(S.sliderValues[i] || tier.min, tier.id);
+      };
+    });
+    const customInput = $('#hm-custom-price');
+    if (customInput) customInput.oninput = () => { S.customPrice = customInput.value; };
+    const customBuy = $('#hm-custom-buy');
+    if (customBuy) customBuy.onclick = () => {
+      const amount = Math.floor(Number(customInput ? customInput.value : 0));
+      if (!Number.isFinite(amount) || amount <= 0) { toast('Enter an amount first.', 'err'); return; }
+      startSliderPayment(amount, 'custom');
+    };
+    const contact = $('#hm-contact');
+    if (contact) contact.onclick = () => {
+      if (!CONTACT_EMAIL) { toast('Contact address is being set up. Please check back shortly.'); return; }
+      window.location.href = 'mailto:' + CONTACT_EMAIL;
+    };
     const howto = $('#hm-howto');
     if (howto) howto.onclick = () => { S.businessInfoOpen = !S.businessInfoOpen; paintHome(); };
 
@@ -1495,6 +1549,7 @@
       '<div class="pill-switch">' +
       '<button data-subtab="0" aria-selected="' + (S.homeSubTab === 0) + '">Business</button>' +
       '<button data-subtab="1" aria-selected="' + (S.homeSubTab === 1) + '">&#128081; VIP</button>' +
+      '<button data-subtab="2" aria-selected="' + (S.homeSubTab === 2) + '">&#127899; Slider</button>' +
       '</div>' +
       '<div style="height:12px"></div>' +
       '<div class="card gold-frame">' +
@@ -1514,7 +1569,9 @@
       '<div style="height:12px"></div>' +
       (S.homeSubTab === 0
         ? BUSINESS_PLANS.map((p, i) => planHtml(p, S.businessPlan === i, 'data-bplan="' + i + '"')).join('')
-        : BULK_PLANS.map((p, i) => planHtml(p, S.bulkPlan === i, 'data-vplan="' + i + '"')).join('')) +
+        : S.homeSubTab === 1
+          ? BULK_PLANS.map((p, i) => planHtml(p, S.bulkPlan === i, 'data-vplan="' + i + '"')).join('')
+          : sliderTabHtml()) +
       '<div style="height:8px"></div>' +
       (flow.state === 'creating'
         ? '<div class="center" style="padding:12px 0"><div class="pulse"></div><p class="body-3" style="margin-top:8px">Creating payment...</p></div>'
@@ -1530,7 +1587,12 @@
             : flow.state === 'error'
               ? '<div class="center"><p class="error body-3">' + esc(flow.message) + '</p>' +
                 '<button class="btn sm flat" id="hm-pay-retry" style="margin-top:8px;text-transform:none;letter-spacing:0">Try Again</button></div>'
-              : isAdmin()
+              : S.homeSubTab === 2
+                // The slider tab carries a BUY on every tier and on the custom
+                // box. A shared BUY here would silently buy whichever Business
+                // or VIP plan happened to be selected.
+                ? ''
+                : isAdmin()
                 ? '<div class="card info-blue flat" style="border-radius:12px">' +
                   '<p class="bold info" style="margin:0">&#128081; Admin Preview - Test without payment</p>' +
                   '<p class="body-3" style="margin:4px 0">Pack: ' + esc(selectedPlan.title) + '</p>' +
@@ -1540,6 +1602,51 @@
                   '</div>'
                 : '<button class="btn full" id="hm-buy"' + (S.busy ? ' disabled' : '') + ' style="text-transform:none;letter-spacing:0">' +
                   (S.user ? 'BUY' : 'Log in to buy') + '</button>');
+  }
+
+  // The Slider tab: three price bands plus a free amount. Codes are one per
+  // dollar, so the number under each slider is the same as the price.
+  // Every colour comes from a theme variable, so it follows dark and light.
+  function sliderTabHtml() {
+    const money = (n) => '$' + Number(n).toLocaleString('en-US');
+
+    const tierHtml = (t, i) => {
+      const value = Number(S.sliderValues[i]) || t.min;
+      return '<div class="card" style="margin-bottom:12px">' +
+        '<div class="row between" style="align-items:baseline">' +
+        '<span class="title-md" data-slider-price="' + i + '">' + money(value) + '</span>' +
+        '<span class="plan-price" data-slider-codes="' + i + '">' + value.toLocaleString('en-US') + ' Codes</span>' +
+        '</div>' +
+        '<input type="range" data-slider="' + i + '" min="' + t.min + '" max="' + t.max + '" step="' + t.step + '"' +
+        ' value="' + value + '" aria-label="Price from ' + money(t.min) + ' to ' + money(t.max) + '"' +
+        ' style="width:100%;margin:16px 0 6px;accent-color:var(--primary)">' +
+        '<div class="row between tiny muted" style="margin-bottom:12px">' +
+        '<span>' + money(t.min) + '</span><span>' + money(t.max) + '</span></div>' +
+        '<button class="btn full sm" data-slider-buy="' + i + '" style="text-transform:none;letter-spacing:0">' +
+        'BUY &middot; ' + money(value) + '</button>' +
+        '</div>';
+    };
+
+    return SLIDER_TIERS.map(tierHtml).join('') +
+      '<div class="card" style="margin-bottom:12px">' +
+      '<p class="title-md" style="margin:0 0 4px">Custom amount</p>' +
+      '<p class="body-3" style="margin:0 0 12px">Enter any amount in USD. Codes are one per dollar.</p>' +
+      '<input type="number" id="hm-custom-price" class="textarea" inputmode="numeric" min="1" step="1"' +
+      ' placeholder="e.g. 12000" value="' + esc(String(S.customPrice || '')) + '" style="padding:12px">' +
+      '<button class="btn full" id="hm-custom-buy" style="margin-top:10px;text-transform:none;letter-spacing:0">BUY</button>' +
+      '</div>' +
+      '<button class="text-btn" id="hm-contact" style="margin:6px auto 0;display:block">Contact us</button>';
+  }
+
+  // The sliders and the custom box take the same path as a pack; only the
+  // amount and the pack id differ, so nothing about the existing flow changes.
+  function startSliderPayment(amount, packId) {
+    if (!S.user || S.user.isAnonymous) {
+      S.pendingPack = { packId, amount: String(amount) };
+      navigate('login');
+      return;
+    }
+    createPayment(String(amount), packId);
   }
 
   function stepHtml(title, desc) {
