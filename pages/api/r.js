@@ -44,6 +44,8 @@ function renderShell(body) {
   input{width:100%;height:52px;border-radius:16px;border:1px solid #6B6B70;background:#232329;color:#F5F1E8;
         padding:0 16px;font-size:16px;outline:none;transition:border-color .15s}
   input:focus{border-color:#E8C766}
+  .otp{display:flex;gap:8px;justify-content:center}
+  .otp input{width:48px;height:56px;padding:0;text-align:center;font-size:22px;font-weight:700;border-radius:12px}
   .pw{position:relative}
   .pw button{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:0;
              color:#B8B3A7;font-size:16px;padding:8px;cursor:pointer}
@@ -145,8 +147,15 @@ function renderForm({ sellerName, publicKey }) {
     <div id="step-verify" hidden>
       <p class="hint">We sent a 6-digit code to <strong id="verify-email"></strong></p>
       <div class="field">
-        <label for="verify-code">Confirmation code</label>
-        <input id="verify-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" />
+        <label>Confirmation code</label>
+        <div class="otp" id="verify-code">
+          <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+        </div>
       </div>
       <button id="verify-submit">Verify email</button>
       <button id="verify-resend" type="button">Resend code</button>
@@ -204,7 +213,8 @@ function renderForm({ sellerName, publicKey }) {
         var tabSignup = document.getElementById('tab-signup');
         var stepVerify = document.getElementById('step-verify');
         var verifyEmailEl = document.getElementById('verify-email');
-        var verifyCodeEl = document.getElementById('verify-code');
+        var verifyBoxes = Array.prototype.slice.call(document.querySelectorAll('#verify-code input'));
+        function readVerifyCode() { return verifyBoxes.map(function (b) { return b.value || ''; }).join('').replace(/\\D/g, ''); }
         var verifySubmitEl = document.getElementById('verify-submit');
         var verifyResendEl = document.getElementById('verify-resend');
 
@@ -268,7 +278,7 @@ function renderForm({ sellerName, publicKey }) {
           if (busy) return;
           var user = auth.currentUser;
           if (!user) { show('auth'); return; }
-          var code = (verifyCodeEl.value || '').replace(/\D/g, '');
+          var code = readVerifyCode();
           if (code.length !== 6) { setMessage('Enter the 6-digit code from your email.', 'error'); return; }
           busy = true;
           verifySubmitEl.disabled = true;
@@ -373,8 +383,6 @@ function renderForm({ sellerName, publicKey }) {
             ? auth.createUserWithEmailAndPassword(email, password).then(function (cred) {
                 var tasks = [];
                 if (fullName) tasks.push(cred.user.updateProfile({ displayName: fullName }).catch(function () {}));
-                // Best effort: gives the account a confirmed address for later.
-                tasks.push(cred.user.sendEmailVerification().catch(function () {}));
                 return Promise.all(tasks).then(function () { return cred; });
               })
             : auth.signInWithEmailAndPassword(email, password);
@@ -433,8 +441,28 @@ function renderForm({ sellerName, publicKey }) {
           if (verifyResendEl) verifyResendEl.addEventListener('click', function () {
             if (auth && auth.currentUser) startVerify(auth.currentUser);
           });
-          if (verifyCodeEl) verifyCodeEl.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') submitVerify();
+          verifyBoxes.forEach(function (box, idx) {
+            box.addEventListener('input', function () {
+              var digits = String(box.value || '').replace(/\\D/g, '');
+              box.value = digits.slice(-1);
+              if (digits && idx < verifyBoxes.length - 1) verifyBoxes[idx + 1].focus();
+            });
+            box.addEventListener('keydown', function (e) {
+              if (e.key === 'Backspace' && !box.value && idx > 0) {
+                verifyBoxes[idx - 1].focus();
+                verifyBoxes[idx - 1].value = '';
+                e.preventDefault();
+              }
+              if (e.key === 'Enter') submitVerify();
+            });
+            box.addEventListener('paste', function (e) {
+              e.preventDefault();
+              var text = ((e.clipboardData || window.clipboardData).getData('text') || '').replace(/\\D/g, '');
+              if (!text) return;
+              verifyBoxes.forEach(function (b, i) { if (text[i]) b.value = text[i]; });
+              var last = Math.min(text.length, verifyBoxes.length) - 1;
+              if (last >= 0) verifyBoxes[last].focus();
+            });
           });
           googleEl.addEventListener('click', google);
           passwordEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
