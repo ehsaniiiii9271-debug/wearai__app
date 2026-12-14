@@ -547,6 +547,7 @@
     // Generate stays locked until it has been accepted.
     termsAccepted: store.bool('terms_accepted', false),
     termsOpen: false,
+    consents: null,
     // Slider tab: the value picked on each tier, and whatever was typed into
     // the custom box. Codes are 1 per dollar.
     sliderValues: [5000, 70000, 500000],
@@ -2564,6 +2565,33 @@
     paintSeller();
   };
 
+  // Admin only: the list of who accepted the try-on terms, with the address and
+  // the exact time the server recorded it. Read from the consents collection.
+  function consentsHtml() {
+    const items = S.consents;
+    if (!items) return '<div class="card"><p class="body-3" style="margin:0">Loading acceptances...</p></div>';
+    if (!items.length) return '<div class="card"><p class="body-3" style="margin:0">No acceptances recorded yet.</p></div>';
+    return '<div class="card"><p class="title-md" style="margin:0 0 8px">Terms acceptances (' + items.length + ')</p>' +
+      items.map((i) => {
+        const when = i.acceptedAt ? new Date(i.acceptedAt).toLocaleString() : '—';
+        return '<div class="row between" style="padding:9px 0;border-bottom:1px solid rgba(128,128,128,.18)">' +
+          '<span class="body-3" style="overflow:hidden;text-overflow:ellipsis">' + esc(i.email || i.uid) + '</span>' +
+          '<span class="tiny muted" style="white-space:nowrap;margin-left:10px">' + esc(when) + '</span>' +
+          '</div>';
+      }).join('') +
+      '</div>';
+  }
+
+  async function loadConsents() {
+    try {
+      const token = await idToken();
+      const res = await getJSON('/api/admin-consents', token ? { Authorization: 'Bearer ' + token } : {});
+      S.consents = (res && res.items) || [];
+    } catch (e) {
+      S.consents = [];
+    }
+  }
+
   function paintSeller() {
     const credits = (S.sellerProfile && S.sellerProfile.credits) || 0;
     const canGenerate = credits >= CODE_MIN_CREDITS;
@@ -2579,14 +2607,21 @@
       '<div class="tabs" style="margin:12px 0 0">' +
       '<button class="tab" data-dtab="0" aria-selected="' + (S.dashboardTab === 0) + '">Overview</button>' +
       '<button class="tab" data-dtab="1" aria-selected="' + (S.dashboardTab === 1) + '">My Customers</button>' +
+      (isAdmin() ? '<button class="tab" data-dtab="2" aria-selected="' + (S.dashboardTab === 2) + '">Terms</button>' : '') +
       '</div>' +
-      (S.dashboardTab === 0 ? overviewHtml(credits, canGenerate, batchSize) : customersHtml()) +
+      (S.dashboardTab === 2 && isAdmin()
+        ? consentsHtml()
+        : S.dashboardTab === 0 ? overviewHtml(credits, canGenerate, batchSize) : customersHtml()) +
       '<div style="height:40px"></div>' +
       '</div></div>'
     );
 
     $$('[data-dtab]', appEl).forEach((t) => {
-      t.onclick = () => { S.dashboardTab = parseInt(t.dataset.dtab, 10); paintSeller(); };
+      t.onclick = async () => {
+        S.dashboardTab = parseInt(t.dataset.dtab, 10);
+        if (S.dashboardTab === 2) await loadConsents();
+        paintSeller();
+      };
     });
     $('#sd-refresh').onclick = async () => {
       await loadSellerProfile();
