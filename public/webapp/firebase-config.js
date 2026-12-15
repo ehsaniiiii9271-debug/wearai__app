@@ -9,5 +9,5 @@ window.WEARAI_FIREBASE_CONFIG = {
   storageBucket: "fitai-503ad.firebasestorage.app",
   messagingSenderId: "455112170678"
 };
-window.WEARAI_FEEDBACK_EMAIL = "im.wearai@gmail.com";
+window.WEARAI_FEEDBACK_EMAIL = "we.wearai@gmail.com";
 window.WEARAI_APK_FALLBACK = "/wearai.v.1.4.apk";

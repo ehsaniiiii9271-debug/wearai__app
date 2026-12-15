@@ -24,7 +24,7 @@
   // Admin status is not a client-side constant any more: it is asked of
   // /api/whoami and cached on S.isAdmin. The old arrays lived in a public
   // config file, so anyone could read the owner's address out of the page.
-  const FEEDBACK_EMAIL = window.WEARAI_FEEDBACK_EMAIL || 'im.wearai@gmail.com';
+  const FEEDBACK_EMAIL = window.WEARAI_FEEDBACK_EMAIL || 'we.wearai@gmail.com';
   const APK_FALLBACK = window.WEARAI_APK_FALLBACK || '/wearAi.v.1.3.apk';
 
   const API = '';                                          // same origin as this Vercel domain
@@ -56,7 +56,7 @@
 
   // Shown by the Contact us button on the Slider tab, and the same address the
   // Settings screen already lists.
-  const CONTACT_EMAIL = 'im.wearai@gmail.com';
+  const CONTACT_EMAIL = 'we.wearai@gmail.com';
 
   const BULK_PLANS = [
     { id: 'bulk_300', title: '300 Codes', price: '$300', amount: '300' },
