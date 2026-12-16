@@ -1,4 +1,5 @@
-const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
+const { verifyFirebaseRequest } = require('../../lib/supabase');
+const { isAdminUser } = require('../../lib/admin');
 
 /**
  * "Am I an admin?" — asked by the app instead of hardcoding the answer.
@@ -16,8 +17,8 @@ module.exports = async (req, res) => {
 
     try {
         const user = await verifyFirebaseRequest(req);
-        const doc = await admin.firestore().collection('admins').doc(user.uid).get();
-        return res.status(200).json({ isAdmin: doc.exists });
+        const isAdmin = await isAdminUser(user);
+        return res.status(200).json({ isAdmin });
     } catch (error) {
         const status = error?.statusCode || (error?.message?.toLowerCase().includes('token') ? 401 : 500);
         return res.status(status).json({ error: status === 401 ? 'Authentication failed' : 'Could not check access' });

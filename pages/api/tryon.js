@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { admin, verifyFirebaseRequest } from '../../lib/supabase';
+import { isAdminUser } from '../../lib/admin';
 import wavespeedTryOn from '../../lib/tryon-wavespeed';
 import { measureGarment } from '../../lib/garment-measure';
 import { measureBody } from '../../lib/body-measure';
@@ -546,17 +547,17 @@ async function generateWithRetry({ key, images, prompt, uid, startedAt, model })
 /* 5. Quota -- one code = 10 images                                            */
 /* -------------------------------------------------------------------------- */
 
-async function readEntitlement(db, uid) {
+async function readEntitlement(db, uid, email) {
     const userRef = db.collection('users').doc(uid);
     // Same allowlist /api/whoami uses. Admins and subscribers are unlimited.
-    const [userSnap, adminSnap] = await Promise.all([
+    const [userSnap, isAdmin] = await Promise.all([
         userRef.get(),
-        db.collection('admins').doc(uid).get()
+        isAdminUser({ uid, email })
     ]);
     const data = userSnap.data() || {};
     return {
         userRef,
-        privileged: adminSnap.exists || data.isSubscribed === true,
+        privileged: isAdmin || data.isSubscribed === true,
         remaining: Math.max(0, Math.floor(Number(data.freeUsesRemaining) || 0))
     };
 }
@@ -647,7 +648,7 @@ export default async function handler(req, res) {
         // Check the allowance BEFORE spending anything at the provider -- and
         // before spending a Gemini call on measuring the garment.
         const db = admin.firestore();
-        const entitlement = await readEntitlement(db, uid);
+        const entitlement = await readEntitlement(db, uid, decoded?.email);
         if (!entitlement.privileged && entitlement.remaining <= 0) {
             throw new ApiError(402, 'NO_CREDITS', `Your ${FREE_USES_PER_CODE} free images are used up. Redeem a new code to continue.`);
         }

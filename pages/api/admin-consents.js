@@ -16,8 +16,8 @@ module.exports = async (req, res) => {
     try {
         const user = await verifyFirebaseRequest(req);
 
-        const adminDoc = await admin.firestore().collection('admins').doc(user.uid).get();
-        if (!adminDoc.exists) {
+        const isAdmin = await require('../../lib/admin').isAdminUser(user);
+        if (!isAdmin) {
             return res.status(403).json({ success: false, error: 'Admins only.' });
         }
 

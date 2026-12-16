@@ -193,11 +193,12 @@ module.exports = async (req, res) => {
                 return res.status(403).json({ error: 'The signed-in account does not match the address being claimed.' });
             }
 
-            // An unconfirmed address proves nothing: anyone can type someone
-            // else's email at sign-up. The page sends a 6-digit code to that
-            // mailbox (send-email-code / verify-email-code), and only a verified
-            // account gets a paid code. Google sign-ins arrive verified.
-            if (decoded?.email_verified !== true) {
+            // Email verification is off for now: no sending domain is set up
+            // yet, so requiring a confirmed address would dead-end every
+            // email/password buyer. One code per email is still enforced by
+            // claimFromPool. Set REQUIRE_VERIFIED_EMAIL=true once a domain is
+            // live to turn the requirement back on.
+            if (process.env.REQUIRE_VERIFIED_EMAIL === 'true' && decoded?.email_verified !== true) {
                 return res.status(403).json({
                     error: 'Confirm your email address first, or sign in with Google.',
                     code: 'EMAIL_NOT_VERIFIED'

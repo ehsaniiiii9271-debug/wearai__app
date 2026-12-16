@@ -252,8 +252,11 @@ function renderForm({ sellerName, publicKey }) {
         // A code is only handed out to a confirmed address. Google sign-ins
         // arrive verified; email/password accounts get a 6-digit code mailed.
         function afterAuth(user) {
-          if (user && user.emailVerified) return claim(user, false);
-          return startVerify(user);
+          // Email verification is off for now: there is no sending domain yet,
+          // so the account itself is enough. One code per email is still
+          // enforced by claimFromPool. The verify step stays in the page for
+          // when a domain is added.
+          return claim(user, false);
         }
 
         function startVerify(user) {

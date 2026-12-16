@@ -25,8 +25,8 @@ module.exports = async (req, res) => {
         const user = await verifyFirebaseRequest(req);
         const email = (user.email || '').toLowerCase();
 
-        const adminDoc = await admin.firestore().collection('admins').doc(user.uid).get();
-        if (!adminDoc.exists) {
+        const isAdmin = await require('../../lib/admin').isAdminUser(user);
+        if (!isAdmin) {
             return res.status(403).json({ error: 'Admin access required' });
         }
 
