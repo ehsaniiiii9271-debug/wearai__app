@@ -320,8 +320,9 @@
 
   function openModal(html, opts) {
     const full = !!(opts && opts.full);
+    const extra = (opts && opts.className) ? ' ' + opts.className : '';
     modalEl.innerHTML = '<div class="modal-backdrop' + (full ? ' full' : '') + '">' +
-      '<div class="modal' + (full ? ' full' : '') + '">' + html + '</div></div>';
+      '<div class="modal' + (full ? ' full' : '') + extra + '">' + html + '</div></div>';
     const backdrop = $('.modal-backdrop', modalEl);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
     return $('.modal', modalEl);
@@ -1723,7 +1724,15 @@
       img.onclick = () => {
         const look = S.savedLooks.find((l) => String(l.id) === img.dataset.zoom);
         if (!look) return;
-        openModal('<img src="' + look.image + '" alt="Saved look" style="width:100%;display:block;border-radius:16px">', { full: true });
+        // A lightbox, not the full-screen modal: the whole photo must fit on
+        // screen, and a tap anywhere (or the X) closes it again.
+        const m = openModal(
+          '<img src="' + look.image + '" class="zoom-img" alt="Saved look">' +
+          '<button class="zoom-close" aria-label="Close">&#10005;</button>',
+          { className: 'zoom' }
+        );
+        $('.zoom-close', m).onclick = closeModal;
+        $('.zoom-img', m).onclick = closeModal;
       };
     });
 
