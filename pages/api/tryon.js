@@ -305,39 +305,67 @@ function fitInstruction(bodyM, garmentM) {
         // Every field is mapped continuously against a typical adult midpoint
         // instead, so any value lands somewhere.
         const MID = { chest: 95, waist: 77, thigh: 56, arm: 29, calf: 36 };
-        const snug = [];
-        const loose = [];
-        const normal = [];
+        const tier = { farSnug: [], snug: [], slightSnug: [], normal: [], slightLoose: [], loose: [], farLoose: [] };
         ['chest', 'waist', 'thigh', 'arm', 'calf'].forEach((k) => {
             const v = Number(bodyM[k]) || 0;
             if (!(v > 0)) return;
             const d = (v - MID[k]) / MID[k];
             const label = `${FIT_LABELS[k]} ${Math.round(v)} cm`;
-            if (d >= 0.08) snug.push(label + ' (well above average)');
-            else if (d >= 0.03) snug.push(label + ' (slightly above average)');
-            else if (d <= -0.08) loose.push(label + ' (well below average)');
-            else if (d <= -0.03) loose.push(label + ' (slightly below average)');
-            else normal.push(label);
+            if (d >= 0.20) tier.farSnug.push(label);
+            else if (d >= 0.08) tier.snug.push(label);
+            else if (d >= 0.03) tier.slightSnug.push(label);
+            else if (d <= -0.20) tier.farLoose.push(label);
+            else if (d <= -0.08) tier.loose.push(label);
+            else if (d <= -0.03) tier.slightLoose.push(label);
+            else tier.normal.push(label);
         });
 
-        if (normal.length) {
+        // Seven tiers, each with its own wording. Two slim bodies that used to
+        // share one "loose" sentence (68/25/88/52/34 and 45/20/70/40/25) now
+        // get visibly different instructions: loose vs VERY LOOSELY.
+        if (tier.farLoose.length) {
             parts.push(
-                `Close to average at the ${normal.join(', ')} -- a normal fit there, neither tight nor baggy.`
+                `This body is far slimmer than average at the ${tier.farLoose.join(', ')}. The garment ` +
+                'must hang VERY LOOSELY there -- clearly oversized, with folds and a visible gap ' +
+                'between cloth and body; it must not cling or look fitted.'
             );
         }
-
-        if (snug.length) {
+        if (tier.loose.length) {
             parts.push(
-                `This body is fuller than average at the ${snug.join(', ')}. The garment must sit ` +
+                `This body is slimmer than average at the ${tier.loose.join(', ')}. The garment hangs ` +
+                'loosely there with visible ease and room between cloth and body -- it must not ' +
+                'look tight or shrink-wrapped at those areas.'
+            );
+        }
+        if (tier.slightLoose.length) {
+            parts.push(
+                `This body is slightly slimmer than average at the ${tier.slightLoose.join(', ')}. ` +
+                'Give the garment a little ease there -- relaxed, not tight.'
+            );
+        }
+        if (tier.normal.length) {
+            parts.push(
+                `Close to average at the ${tier.normal.join(', ')} -- a normal fit there, neither tight nor baggy.`
+            );
+        }
+        if (tier.slightSnug.length) {
+            parts.push(
+                `This body is slightly fuller than average at the ${tier.slightSnug.join(', ')}. The ` +
+                'garment sits a little closer there -- lightly snug, not strained.'
+            );
+        }
+        if (tier.snug.length) {
+            parts.push(
+                `This body is fuller than average at the ${tier.snug.join(', ')}. The garment must sit ` +
                 'SNUG there: fabric stretched close against the body, seams taut, no loose excess ' +
                 'cloth at those areas. Do not resize or re-cut the garment to hide it.'
             );
         }
-        if (loose.length) {
+        if (tier.farSnug.length) {
             parts.push(
-                `This body is slimmer than average at the ${loose.join(', ')}. The garment hangs ` +
-                'loosely there with visible ease and room between cloth and body -- it must not ' +
-                'look tight or shrink-wrapped at those areas.'
+                `This body is far fuller than average at the ${tier.farSnug.join(', ')}. The garment ` +
+                'must sit VERY TIGHT there -- stretched across the body, seams pulling, fabric ' +
+                'clinging, no loose cloth at all.'
             );
         }
 
