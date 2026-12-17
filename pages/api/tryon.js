@@ -255,11 +255,15 @@ function buildPrompt(clientPrompt, garmentCount) {
 
 // Only these are compared. `height` is not a fit dimension and `neck` is too
 // noisy from a photo to argue about.
-const FIT_FIELDS = ['chest', 'waist', 'hip', 'shoulder', 'sleeve', 'inseam'];
+// These must cover every field the app collects. arm/thigh/calf were missing,
+// so those inputs were dropped before the prompt was built and changing them
+// produced the same image.
+const FIT_FIELDS = ['chest', 'waist', 'hip', 'shoulder', 'sleeve', 'inseam', 'arm', 'thigh', 'calf'];
 
 const FIT_LABELS = {
     chest: 'chest', waist: 'waist', hip: 'hip',
-    shoulder: 'shoulders', sleeve: 'sleeve', inseam: 'inside leg'
+    shoulder: 'shoulders', sleeve: 'sleeve', inseam: 'inside leg',
+    arm: 'arm', thigh: 'thigh', calf: 'calf'
 };
 
 /**

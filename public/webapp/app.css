@@ -354,6 +354,13 @@ input[type="radio"] { width: 20px; height: 20px; accent-color: var(--gold); flex
 }
 .look .actions button.del { background: rgba(0, 0, 0, .45); color: var(--error); }
 
+/* Compact history: 30 looks in small square thumbnails, tap to enlarge */
+.looks-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.look.sm { aspect-ratio: 1 / 1; border-radius: 14px; }
+.look.sm .actions { padding: 4px; }
+.look.sm .actions button { width: 26px; height: 26px; border-radius: 8px; font-size: 12px; }
+.look img[data-zoom] { cursor: zoom-in; }
+
 /* ---------- Payment panel ---------- */
 .pay-panel { border-radius: 20px; padding: 18px; background: var(--secondary-container); text-align: center; }
 .pay-panel .mono {

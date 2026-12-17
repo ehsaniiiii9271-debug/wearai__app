@@ -742,6 +742,7 @@
 
   const IDB_NAME = 'wearai_web';
   const IDB_STORE = 'saved_looks';
+  const MAX_LOOKS = 30;
 
   function idb() {
     return new Promise((resolve, reject) => {
@@ -778,6 +779,21 @@
         tx.oncomplete = resolve;
         tx.onerror = resolve;
       });
+      // Keep the newest 30; older ones are dropped so the store never grows
+      // without bound.
+      const all = await looksAll();
+      if (all.length > MAX_LOOKS) {
+        const extra = all.slice(MAX_LOOKS).map((l) => l.id).filter((id) => id != null);
+        if (extra.length) {
+          await new Promise((resolve) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            const store = tx.objectStore(IDB_STORE);
+            extra.forEach((id) => store.delete(id));
+            tx.oncomplete = resolve;
+            tx.onerror = resolve;
+          });
+        }
+      }
       return true;
     } catch (e) { return false; }
   }
@@ -990,6 +1006,10 @@
       let dataUrl = 'data:' + (res.imageMime || 'image/jpeg') + ';base64,' + res.imageBase64;
       if (S.sellerPageId) dataUrl = await watermark(dataUrl, S.sellerPageId);
       S.result = dataUrl;
+      // Every generated look lands in the history on its own, up to 30. Relying
+      // on the Save button left gaps: three generations, two looks.
+      await looksAdd(dataUrl);
+      S.savedLooks = await looksAll();
       if (isBusinessFreeTrial) consumeFreeTest();
       // The credit was deducted on the server AFTER the image was generated.
       // Mirror the authoritative balance locally instead of guessing it here.
@@ -1520,8 +1540,8 @@
         ? '<div class="empty-state"><div class="box">&#128337;</div>' +
           '<p class="title-md">No looks saved yet</p>' +
           '<p class="body-2" style="margin-top:4px">Create a new outfit and save it to build your exclusive luxury wardrobe log here.</p></div>'
-        : '<div class="grid-2">' + S.savedLooks.map((look) =>
-          '<div class="look"><img src="' + look.image + '" alt="Saved look">' +
+        : '<div class="looks-grid">' + S.savedLooks.slice(0, MAX_LOOKS).map((look) =>
+          '<div class="look sm"><img src="' + look.image + '" alt="Saved look" data-zoom="' + look.id + '">' +
           '<div class="actions"><button data-share="' + look.id + '" aria-label="Share look">&#128228;</button>' +
           '<button class="del" data-del="' + look.id + '" aria-label="Delete look">&#128465;</button></div></div>').join('') + '</div>') +
 
@@ -1697,6 +1717,13 @@
         await looksDelete(Number(b.dataset.del));
         S.savedLooks = await looksAll();
         paintHome();
+      };
+    });
+    $$('[data-zoom]', appEl).forEach((img) => {
+      img.onclick = () => {
+        const look = S.savedLooks.find((l) => String(l.id) === img.dataset.zoom);
+        if (!look) return;
+        openModal('<img src="' + look.image + '" alt="Saved look" style="width:100%;display:block;border-radius:16px">', { full: true });
       };
     });
 
@@ -2260,8 +2287,18 @@
     $('#rs-share').onclick = () => { if (S.result) shareDataUrl(S.result, 'wearai-look.jpg'); };
     $('#rs-save').onclick = async () => {
       if (!S.result) return;
-      if (await looksAdd(S.result)) toast('Saved to your history!', 'ok');
-      else toast('Could not save to history.', 'err');
+      // Already saved automatically on generation; only save if it is missing
+      // (for example a result restored from an older session).
+      if (S.savedLooks.some((l) => l.image === S.result)) {
+        toast('Already in your history', 'ok');
+        return;
+      }
+      if (await looksAdd(S.result)) {
+        S.savedLooks = await looksAll();
+        toast('Saved to your history!', 'ok');
+      } else {
+        toast('Could not save to history.', 'err');
+      }
     };
     $('#rs-another').onclick = () => {
       S.photo = null;
