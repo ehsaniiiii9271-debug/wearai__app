@@ -8,6 +8,22 @@ const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
  *
  * Response { success, count, items: [{ email, uid, version, acceptedAt, ip }] }
  */
+/**
+ * Hides the middle of the address before it leaves the server: the full email
+ * stays in Firestore, the dashboard only needs enough to recognise a row.
+ * ehsaniiiii9271@gmail.com -> ehs•••••@gmail.com
+ */
+function maskEmail(email) {
+    const s = String(email || '').trim();
+    const at = s.indexOf('@');
+    if (at <= 0) return s ? '•••' : '';
+    const local = s.slice(0, at);
+    const domain = s.slice(at);
+    if (local.length <= 2) return local[0] + '•••••' + domain;
+    const keep = Math.min(3, Math.floor(local.length / 2));
+    return local.slice(0, keep) + '•••••' + domain;
+}
+
 module.exports = async (req, res) => {
     if (req.method !== 'GET') {
         return res.status(405).json({ success: false, error: 'Method not allowed' });
@@ -30,7 +46,7 @@ module.exports = async (req, res) => {
         const items = snap.docs.map((doc) => {
             const v = doc.data() || {};
             return {
-                email: v.email || '',
+                email: maskEmail(v.email),
                 uid: v.uid || '',
                 version: v.version || '',
                 acceptedAt: v.acceptedAt && v.acceptedAt.toDate ? v.acceptedAt.toDate().toISOString() : null,
