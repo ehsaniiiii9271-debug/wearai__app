@@ -171,7 +171,7 @@ function renderForm({ sellerName, publicKey }) {
            code. Android users get the APK. -->
       <div class="apps">
         <a class="app-btn primary" id="open-web" href="/" data-i18n="openWeb">Open the Web App</a>
-        <a class="app-btn secondary" id="get-apk" href="/wearai.v.1.4.apk" download data-i18n="getApk">Download Android App</a>
+        <a class="app-btn secondary" id="get-apk" href="/wearai.v.1.5.apk" download data-i18n="getApk">Download Android App</a>
       </div>
       <p class="apps-hint" data-i18n="appsHint">On iPhone or desktop? Use the web app. On Android? Install the app.</p>
 
