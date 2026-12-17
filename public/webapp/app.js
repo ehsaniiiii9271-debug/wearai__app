@@ -2906,7 +2906,7 @@
       btn.disabled = true;
       try {
         status.textContent = 'Analyzing garment measurements...';
-        const measureRes = await postJSON('/api/measure', { imageBase64: campaignPhoto, referenceType: ref, mode: 'garment' });
+        const measureRes = await postJSON('/api/measure', { imageBase64: campaignPhoto, referenceType: ref, mode: 'garment' }, { Authorization: 'Bearer ' + token });
         if (!measureRes || !measureRes.success) throw new Error((measureRes && measureRes.error) || 'Could not measure the garment.');
         const m = measureRes.result.measurements;
         if (!(m.chest > 0)) throw new Error('Could not measure this garment reliably. Try a clearer photo.');
@@ -3111,11 +3111,12 @@
     $('#an-close', m).onclick = closeModal;
 
     try {
+      const measureToken = await idToken();
       const res = await postJSON('/api/measure', {
         imageBase64: await toJpegBase64(dataUrl, 1200),
         referenceType: referenceType,
         mode: campaign ? 'garment' : 'body'
-      });
+      }, measureToken ? { Authorization: 'Bearer ' + measureToken } : {});
       if (!res || !res.success) throw new Error((res && res.error) || 'Analysis failed.');
       const r = res.result;
       const mm = r.measurements;
