@@ -297,6 +297,36 @@ function fitInstruction(bodyM, garmentM) {
         if (!stated.length) return '';
 
         const parts = [`Body measurements: ${stated.join(', ')}. Fit the garment to this body.`];
+
+        // No garment measurement means no arithmetic comparison -- but the body
+        // numbers still have to change how the garment sits. A full thigh and a
+        // slim one cannot wear the same trousers the same way, and leaving the
+        // numbers as a bare statement let the model render both identically.
+        const FULL_AT = { chest: 102, waist: 85, thigh: 60, arm: 32, calf: 38 };
+        const SLIM_AT = { chest: 88, waist: 70, thigh: 52, arm: 27, calf: 34 };
+        const full = [];
+        const slim = [];
+        ['chest', 'waist', 'thigh', 'arm', 'calf'].forEach((k) => {
+            const v = Number(bodyM[k]) || 0;
+            if (!(v > 0)) return;
+            if (v >= FULL_AT[k]) full.push(`${FIT_LABELS[k]} ${Math.round(v)} cm`);
+            else if (v <= SLIM_AT[k]) slim.push(`${FIT_LABELS[k]} ${Math.round(v)} cm`);
+        });
+
+        if (full.length) {
+            parts.push(
+                `This body is full at the ${full.join(', ')}. The garment must sit SNUG there: ` +
+                'fabric stretched close against the body, seams taut, no loose excess cloth at those areas. ' +
+                'Do not resize or re-cut the garment to hide it.'
+            );
+        }
+        if (slim.length) {
+            parts.push(
+                `This body is slim at the ${slim.join(', ')}. The garment hangs loosely there with visible ease ` +
+                'and room between cloth and body -- it must not look tight or shrink-wrapped.'
+            );
+        }
+
         const chest = Number(bodyM.chest) || 0;
         const waist = Number(bodyM.waist) || 0;
         if (chest >= 110 || waist >= 95) {
