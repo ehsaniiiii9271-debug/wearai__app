@@ -2646,13 +2646,12 @@
       '<div style="height:12px"></div>' +
       '<div class="card" id="sd-link-card"><p class="body-3 center">Loading your referral link...</p></div>' +
       '<div class="tabs" style="margin:12px 0 0">' +
-      '<button class="tab" data-dtab="0" aria-selected="' + (S.dashboardTab === 0) + '">Overview</button>' +
-      '<button class="tab" data-dtab="1" aria-selected="' + (S.dashboardTab === 1) + '">My Customers</button>' +
+      '<button class="tab" data-dtab="0" aria-selected="' + (S.dashboardTab === 2 && isAdmin() ? false : true) + '">Overview</button>' +
       (isAdmin() ? '<button class="tab" data-dtab="2" aria-selected="' + (S.dashboardTab === 2) + '">Terms</button>' : '') +
       '</div>' +
       (S.dashboardTab === 2 && isAdmin()
         ? consentsHtml()
-        : S.dashboardTab === 0 ? overviewHtml(credits, canGenerate, batchSize) : customersHtml()) +
+        : overviewHtml(credits, canGenerate, batchSize)) +
       '<div style="height:40px"></div>' +
       '</div></div>'
     );
