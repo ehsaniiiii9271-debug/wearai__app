@@ -31,7 +31,17 @@ module.exports = async (req, res) => {
         }
 
         const requestedPack = String(req.body?.pack_id || '').trim();
-        const creditsToAdd = PACK_CREDITS[requestedPack];
+        let creditsToAdd = PACK_CREDITS[requestedPack];
+
+        // Custom amounts and the slider tiers are not fixed packs: codes are
+        // one per dollar, so the amount the admin typed is the credit count.
+        if (!creditsToAdd && (requestedPack === 'custom' || requestedPack.startsWith('slider_tier_'))) {
+            const amount = Math.floor(Number(req.body?.amount));
+            if (!Number.isFinite(amount) || amount < 1 || amount > 10000000) {
+                return res.status(400).json({ error: 'Invalid amount' });
+            }
+            creditsToAdd = amount;
+        }
         if (!creditsToAdd) return res.status(400).json({ error: 'Invalid pack' });
 
         const sellerRef = admin.firestore().collection('sellers').doc(user.uid);

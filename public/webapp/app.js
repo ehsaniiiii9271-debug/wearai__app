@@ -1086,7 +1086,7 @@
       render();
       try {
         const token = await idToken();
-        const res = await postJSON('/api/admin-add-test-credits', { pack_id: packId },
+        const res = await postJSON('/api/admin-add-test-credits', { pack_id: packId, amount },
           token ? { Authorization: 'Bearer ' + token } : {});
         if (!res || !res.success) throw new Error((res && res.error) || 'Could not add admin credits.');
         if (S.sellerProfile && typeof res.credits === 'number') S.sellerProfile.credits = res.credits;
