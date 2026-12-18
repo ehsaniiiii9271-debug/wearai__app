@@ -1,4 +1,6 @@
 import sharp from 'sharp';
+import jsQR from 'jsqr';
+import garmentTags from '../../lib/garment-tag';
 import { admin, verifyFirebaseRequest } from '../../lib/supabase';
 import { isAdminUser } from '../../lib/admin';
 import wavespeedTryOn from '../../lib/tryon-wavespeed';
@@ -210,6 +212,67 @@ function apiKey() {
     // uppercase alias: a missing key must fail loudly, not silently pick up a
     // different (possibly someone else's) credential.
     return String(process.env.avalai || '').trim();
+}
+
+/**
+ * Reads a WearAI garment tag (lib/garment-tag) out of a garment photo.
+ *
+ * A seller can print the garment's measurements into the corner of the photo
+ * as an encrypted QR badge. When the buyer uploads that photo -- or a
+ * screenshot of it -- the numbers travel with the image, no ruler needed.
+ *
+ * Returns { ...tag, measurements } or null when the photo carries no tag (or
+ * carries one sealed with another key). Any failure returns null so the
+ * caller falls through to the existing ruler/A4/battery measurement.
+ */
+async function readGarmentTag(image) {
+    try {
+        const key = garmentTags.keyFromEnv();
+        if (!key) return null;
+
+        const raw = String(image || '');
+        const match = raw.match(/^data:image\/[a-z0-9.+-]+;base64,(.+)$/i);
+        if (!match) return null; // remote URL: not fetched here
+
+        const buffer = Buffer.from(match[1], 'base64');
+
+        // Try the photo as-is first; a large upload gets a second pass at a
+        // smaller size, where the badge's modules are closer to 1:1 pixels.
+        const attempts = [];
+        const meta = await sharp(buffer).metadata();
+        if (meta.width) {
+            attempts.push(buffer);
+            if (meta.width > 1400) {
+                attempts.push(await sharp(buffer).resize({ width: 1000, withoutEnlargement: true }).toBuffer());
+            }
+        }
+
+        for (const candidate of attempts) {
+            const { data, info } = await sharp(candidate)
+                .rotate()
+                .ensureAlpha()
+                .raw()
+                .toBuffer({ resolveWithObject: true });
+
+            const pixels = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
+            const qr = jsQR(pixels, info.width, info.height);
+            if (!qr || !qr.data) continue;
+
+            const tag = garmentTags.open(garmentTags.fromQrText(qr.data), key);
+            const measurements = {};
+            garmentTags.MEASUREMENTS.forEach((name) => {
+                const v = Number(tag[name]);
+                if (v > 0) measurements[name] = v;
+            });
+            if (!Object.keys(measurements).length) continue;
+
+            return Object.assign({}, tag, { measurements });
+        }
+        return null;
+    } catch (error) {
+        // Not a tagged photo, or a tag sealed with a different key.
+        return null;
+    }
 }
 
 function asImageUrl(value) {
@@ -739,6 +802,19 @@ export default async function handler(req, res) {
         let garmentMeasurements = body.garmentMeasurements && Object.keys(body.garmentMeasurements).length
             ? body.garmentMeasurements
             : null;
+
+        // A tagged photo carries its own measurements inside a QR badge. Read
+        // that first: it is exact, and it is what lets a buyer skip the ruler /
+        // A4 / battery step entirely. Photos without a tag fall through to
+        // measureGarment exactly as before.
+        if (!garmentMeasurements) {
+            const tagged = await readGarmentTag(garments[0]);
+            if (tagged) {
+                garmentMeasurements = tagged.measurements;
+                console.log(`try-on: garment tag read (${tagged.size} ${tagged.category}, ` +
+                    `${Object.keys(tagged.measurements).length} measurements)`);
+            }
+        }
 
         const typedBody = body.bodyMeasurements && Object.keys(body.bodyMeasurements).length
             ? body.bodyMeasurements

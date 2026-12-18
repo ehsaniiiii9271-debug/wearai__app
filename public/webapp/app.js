@@ -1876,8 +1876,8 @@
       '<div class="card" style="margin-bottom:12px">' +
       '<p class="title-md" style="margin:0 0 4px">Custom amount</p>' +
       '<p class="body-3" style="margin:0 0 12px">Enter any amount in USD. Codes are one per dollar.</p>' +
-      '<input type="number" id="hm-custom-price" class="textarea" inputmode="numeric" min="1" step="1"' +
-      ' placeholder="e.g. 12000" value="' + esc(String(S.customPrice || '')) + '" style="padding:12px">' +
+      '<input type="text" id="hm-custom-price" class="textarea" inputmode="numeric" pattern="[0-9]*"' +
+      ' autocomplete="off" maxlength="9" placeholder="e.g. 12000" value="' + esc(String(S.customPrice || '')) + '" style="padding:12px">' +
       '<button class="btn full" id="hm-custom-buy" style="margin-top:10px;text-transform:none;letter-spacing:0">BUY</button>' +
       '</div>' +
       '<button class="text-btn" id="hm-contact" style="margin:6px auto 0;display:block">Contact us</button>';
