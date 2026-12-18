@@ -8,10 +8,11 @@ const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
  *
  * Each row is tagged with a role so the dashboard can show sellers and buyers
  * apart:
- *   seller -- the account owns a sellers/{uid} document (bought a package)
  *   buyer  -- came through a referral link: the email sits in some seller's
  *             customers/{email} subcollection, or the uid has a buyers/{uid}
- *             document (saved body measurements)
+ *             document (saved body measurements). Checked first, because an
+ *             account can also own a stub sellers/{uid} from a dashboard visit.
+ *   seller -- owns a sellers/{uid} document with credits or a public key
  *   other  -- neither
  *
  * The admin sees the full address; it is not masked here because this endpoint
@@ -26,7 +27,14 @@ async function loadRoles(db) {
         db.collection('buyers').get()
     ]);
 
-    const sellerUids = new Set(sellersSnap.docs.map((d) => d.id));
+    // A seller document can be a stub (only a social handle, no credits and no
+    // key) -- created when someone pokes the dashboard without buying. Only a
+    // document carrying credits or a public key counts as a real seller.
+    const sellerDocs = new Map();
+    sellersSnap.docs.forEach((d) => {
+        const v = d.data() || {};
+        if (v.credits !== undefined || v.public_key || v.publicKey) sellerDocs.set(d.id, v);
+    });
     const buyerUids = new Set(buyersSnap.docs.map((d) => d.id));
     const buyerEmails = new Set();
 
@@ -41,13 +49,16 @@ async function loadRoles(db) {
         }
     }));
 
-    return { sellerUids, buyerUids, buyerEmails };
+    return { sellerDocs, buyerUids, buyerEmails };
 }
 
 function roleOf(consent, roles) {
     const email = String(consent.email || '').trim().toLowerCase();
-    if (roles.sellerUids.has(consent.uid)) return 'seller';
+    // Buyer first: signing up through a referral link and redeeming a code is
+    // the stronger signal -- an account can own a stub seller document from a
+    // dashboard visit and still be a buyer.
     if (roles.buyerUids.has(consent.uid) || (email && roles.buyerEmails.has(email))) return 'buyer';
+    if (roles.sellerDocs.has(consent.uid)) return 'seller';
     return 'other';
 }
 
