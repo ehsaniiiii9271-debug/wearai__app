@@ -1644,10 +1644,21 @@
       };
     });
     const customInput = $('#hm-custom-price');
-    if (customInput) customInput.oninput = () => { S.customPrice = customInput.value; };
+    // Digits only: type="number" still lets letters through in Firefox and some
+    // Android keyboards (inputmode is a hint, not a filter), so strip anything
+    // that is not 0-9 as it is typed or pasted.
+    const digitsOnly = (v) => String(v == null ? '' : v).replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '').slice(0, 9);
+    if (customInput) {
+      customInput.value = digitsOnly(customInput.value);
+      customInput.oninput = () => {
+        const clean = digitsOnly(customInput.value);
+        if (clean !== customInput.value) customInput.value = clean;
+        S.customPrice = clean;
+      };
+    }
     const customBuy = $('#hm-custom-buy');
     if (customBuy) customBuy.onclick = () => {
-      const amount = Math.floor(Number(customInput ? customInput.value : 0));
+      const amount = parseInt(digitsOnly(customInput ? customInput.value : ''), 10);
       if (!Number.isFinite(amount) || amount <= 0) { toast('Enter an amount first.', 'err'); return; }
       startSliderPayment(amount, 'custom');
     };
