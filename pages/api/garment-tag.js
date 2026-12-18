@@ -28,12 +28,12 @@ const QRCode = require('qrcode');
 const tags = require('../../lib/garment-tag');
 const { verifyFirebaseRequest } = require('../../lib/supabase');
 
-// Matches scripts/verify-garment-tag.cjs. 140px was the measured floor on a
-// 1080px image; 150 leaves a little room, and 9% from the edge keeps the badge
-// clear of the crops platforms apply to uploads.
+// 96px on a 1080px image still decodes at 1080, at 720 and after JPEG q70
+// (measured with jsqr); the badge sits 1.5% from the corner so it reads as a
+// small mark instead of a sticker. The QR itself keeps a 2-module quiet zone.
 const MAX_WIDTH = 1080;
-const BADGE_PX = 150;
-const MARGIN_RATIO = 0.09;
+const BADGE_PX = 96;
+const MARGIN_RATIO = 0.015;
 
 function brandIdFromUid(uid) {
     return crypto.createHash('sha256').update(String(uid)).digest().readUInt32BE(0);
@@ -113,7 +113,7 @@ async function handler(req, res) {
     const badge = await QRCode.toBuffer(tags.toQrText(blob), {
         type: 'png',
         errorCorrectionLevel: 'M',
-        margin: 4,
+        margin: 2,
         width: BADGE_PX,
         color: { dark: '#000000ff', light: '#ffffffff' }
     });
