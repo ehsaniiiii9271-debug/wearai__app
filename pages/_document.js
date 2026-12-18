@@ -63,8 +63,8 @@ export default class WearAiDocument extends Document {
               <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
               <meta name="apple-mobile-web-app-title" content="WearAI" />
               <link rel="manifest" href="/manifest.webmanifest" />
-              <link rel="apple-touch-icon" href="/webapp/apple-touch-icon.png" />
-              <link rel="icon" href="/webapp/icon-192.png" />
+              <link rel="apple-touch-icon" href={`/webapp/apple-touch-icon.png?v=${BUILD_ID}`} />
+              <link rel="icon" href={`/webapp/icon-192.png?v=${BUILD_ID}`} />
               <link rel="stylesheet" href={`/webapp/app.css?v=${BUILD_ID}`} />
               <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />
             </>
