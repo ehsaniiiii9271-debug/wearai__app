@@ -2606,21 +2606,33 @@
     paintSeller();
   };
 
-  // Admin only: the list of who accepted the try-on terms, with the address and
-  // the exact time the server recorded it. Read from the consents collection.
+  // Admin only: who accepted the try-on terms, with the full address and the
+  // exact time the server recorded it. Split into sellers (bought a package)
+  // and buyers (came through a referral link); the server tags each row.
   function consentsHtml() {
     const items = S.consents;
     if (!items) return '<div class="card"><p class="body-3" style="margin:0">Loading acceptances...</p></div>';
     if (!items.length) return '<div class="card"><p class="body-3" style="margin:0">No acceptances recorded yet.</p></div>';
-    return '<div class="card"><p class="title-md" style="margin:0 0 8px">Terms acceptances (' + items.length + ')</p>' +
-      items.map((i) => {
-        const when = i.acceptedAt ? new Date(i.acceptedAt).toLocaleString('en-GB', { calendar: 'gregory', numberingSystem: 'latn', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
-        return '<div class="row between" style="padding:9px 0;border-bottom:1px solid rgba(128,128,128,.18)">' +
-          '<span class="body-3" style="overflow:hidden;text-overflow:ellipsis">' + esc(i.email || i.uid) + '</span>' +
-          '<span class="tiny muted" style="white-space:nowrap;margin-left:10px">' + esc(when) + '</span>' +
-          '</div>';
-      }).join('') +
+
+    const row = (i) => {
+      const when = i.acceptedAt ? new Date(i.acceptedAt).toLocaleString('en-GB', { calendar: 'gregory', numberingSystem: 'latn', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+      return '<div class="row between" style="padding:9px 0;border-bottom:1px solid rgba(128,128,128,.18)">' +
+        '<span class="body-3" style="overflow:hidden;text-overflow:ellipsis">' + esc(i.email || i.uid) + '</span>' +
+        '<span class="tiny muted" style="white-space:nowrap;margin-left:10px">' + esc(when) + '</span>' +
+        '</div>';
+    };
+
+    const group = (title, list) =>
+      '<div class="card" style="margin-top:12px"><p class="title-md" style="margin:0 0 8px">' + esc(title) + ' (' + list.length + ')</p>' +
+      (list.length ? list.map(row).join('') : '<p class="body-3" style="margin:0">None yet.</p>') +
       '</div>';
+
+    const sellers = items.filter((i) => i.role === 'seller');
+    const buyers = items.filter((i) => i.role === 'buyer');
+    const other = items.filter((i) => i.role !== 'seller' && i.role !== 'buyer');
+
+    return group('Sellers', sellers) + group('Buyers', buyers) +
+      (other.length ? group('Other', other) : '');
   }
 
   async function loadConsents() {
