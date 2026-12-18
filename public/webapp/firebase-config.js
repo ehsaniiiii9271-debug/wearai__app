@@ -10,4 +10,4 @@ window.WEARAI_FIREBASE_CONFIG = {
   messagingSenderId: "455112170678"
 };
 window.WEARAI_FEEDBACK_EMAIL = "we.wearai@gmail.com";
-window.WEARAI_APK_FALLBACK = "/wearai.v.1.5.apk";
+window.WEARAI_APK_FALLBACK = "/wearai.v.1.6.apk";
