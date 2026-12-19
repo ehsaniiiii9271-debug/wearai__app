@@ -568,6 +568,7 @@
     paywallTab: 0,
     paywallPlan: 0,
     dashboardTab: 0,
+    tutorialTab: 0,
     platform: 'Instagram',
     isAdmin: false
   };
@@ -1479,6 +1480,79 @@
     paintHome();
   };
 
+  /* ======================================================================== */
+  /* Home — How it works: two tabs (seller / buyer), each step with screenshots */
+  /* ======================================================================== */
+
+  const TUTORIAL = {
+    seller: [
+      {
+        title: 'Choose your package',
+        images: [{ src: 'seller-1-package.png', alt: 'Pricing slider with three tiers and a custom amount' }],
+        text: 'Open For Business and pick a tab: Business packs, VIP packs, or the Slider. On the Slider, drag a tier or type any custom amount — codes are one per dollar. Every customer needs one code to try on, so buy as many codes as you have customers.'
+      },
+      {
+        title: 'Put your referral link on your site',
+        images: [{ src: 'seller-2-link.png', alt: 'Seller dashboard with the referral link at the top' }],
+        text: 'At the top of your dashboard is your personal referral link. Copy it and place it on your website or your page. When a customer clicks it, they sign up with their email and password, receive a code, and join your customer list automatically — their email and body measurements are saved under your brand.'
+      },
+      {
+        title: 'Add your Instagram page ID or website',
+        images: [{ src: 'seller-3-social.png', alt: 'Platform dropdown: Instagram, YouTube, TikTok, Telegram, WhatsApp, Twitter / X, Facebook, Snapchat, Website' }],
+        text: 'Enter your Instagram page ID or your website in the dashboard and save it. It is printed on every photo your buyer receives — so when they share the photo, your page ID goes with it. Free exposure, and more customers coming straight to you.'
+      },
+      {
+        title: 'Add a size tag to your photos',
+        images: [
+          { src: 'seller-4-tag.png', alt: 'Model size tag form: garment and measurements' },
+          { src: 'seller-4-photo.png', alt: 'Tagged photo with the barcode in the corner' }
+        ],
+        text: 'Upload a garment photo, enter the model\'s measurements, and tap ADD TAG TO PHOTO. The app prints a small barcode in the corner. Save the photo and post it on your page or website. When a buyer uploads that photo — or a screenshot of it — the app reads the barcode and knows the exact garment size, with no ruler needed.'
+      },
+      {
+        title: 'Or measure with the camera',
+        images: [],
+        text: 'Prefer no barcode? Tap SCAN SIZE and take a photo with a reference next to the garment: a ruler of any length, an AA battery, an A4 sheet, or a button. The app works out the scale and measures the garment for you.'
+      }
+    ],
+    buyer: [
+      {
+        title: "Open your seller's link and sign up",
+        images: [{ src: 'buyer-1-signup.png', alt: 'Sign up page opened from the seller link' }],
+        text: "On the seller's website or page, open their link. Sign up — or log in — with your email and password, or continue with Google."
+      },
+      {
+        title: 'Get your code and enter it in the app',
+        images: [{ src: 'buyer-2-code.png', alt: 'Your referral code page' }],
+        text: 'Your unique referral code appears right away. Copy it, open WearAI, accept the terms, and paste the code in the Buyer tab.'
+      },
+      {
+        title: 'Upload your photo, garments and measurements',
+        images: [{ src: 'buyer-3-tryon.png', alt: 'Try-on screen: full-body photo, garments, optional measurements' }],
+        text: 'Upload a clear, full-body photo of yourself, then add up to three garments. For a more precise fit, enter your measurements — waist, chest, arm, thigh and calf (optional). Tap Generate Try-On.'
+      },
+      {
+        title: 'See your preview — save and share',
+        images: [{ src: 'buyer-4-result.jpg', alt: 'Try-on result preview' }],
+        text: "In seconds you see the outfit on your own body. Save your look or share it with friends — the photo carries the seller's page ID."
+      }
+    ]
+  };
+
+  function tutorialStepsHtml(tab) {
+    const steps = tab === 1 ? TUTORIAL.buyer : TUTORIAL.seller;
+    return steps.map((st, i) =>
+      '<div class="tut-step">' +
+      '<div class="tut-head"><span class="tut-num">' + (i + 1) + '</span><span class="title-md">' + esc(st.title) + '</span></div>' +
+      (st.images && st.images.length
+        ? '<div class="tut-shots' + (st.images.length > 1 ? ' two' : '') + '">' + st.images.map((im) =>
+            '<img src="/webapp/tutorial/' + im.src + '" alt="' + esc(im.alt) + '" loading="lazy">').join('') + '</div>'
+        : '') +
+      '<p class="body-3" style="margin:10px 0 0">' + esc(st.text) + '</p>' +
+      '</div>'
+    ).join('');
+  }
+
   function paintHome() {
     const credits = (S.sellerProfile && S.sellerProfile.credits) || 0;
     const plans = S.homeSubTab === 0 ? BUSINESS_PLANS : BULK_PLANS;
@@ -1553,6 +1627,15 @@
       '<span class="body-3">On Android? Get the native WearAI app (APK).</span></span>' +
       '<span class="gold">&#8681;</span></button>' +
 
+      '<div class="card" id="hm-tutorial" style="margin-top:24px">' +
+      '<div class="section-head" style="margin:0 0 12px"><div class="t"><span>&#128214;</span><span>HOW IT WORKS</span></div></div>' +
+      '<div class="tabs plain">' +
+      '<button class="tab" data-ttab="0" aria-selected="' + (S.tutorialTab !== 1) + '">For Sellers</button>' +
+      '<button class="tab" data-ttab="1" aria-selected="' + (S.tutorialTab === 1) + '">For Buyers</button>' +
+      '</div>' +
+      '<div class="tut-list">' + tutorialStepsHtml(S.tutorialTab) + '</div>' +
+      '</div>' +
+
       '<div style="height:40px"></div>' +
       '</div></div>'
     );
@@ -1564,6 +1647,9 @@
       paintHome();
     };
     $('#hm-apk').onclick = downloadApk;
+    $$('[data-ttab]', appEl).forEach((t) => {
+      t.onclick = () => { S.tutorialTab = parseInt(t.dataset.ttab, 10); paintHome(); };
+    });
 
     $('#hm-feedback').onclick = () => {
       const text = ($('#hm-feedback-text') || {}).value || '';
@@ -2849,7 +2935,8 @@
   function formatDate(ms) {
     const n = Number(ms);
     if (!Number.isFinite(n) || n <= 0) return '—';
-    return new Date(n).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
+    // Pinned to en-GB: the browser locale would render the Jalali calendar in Persian.
+    return new Date(n).toLocaleDateString('en-GB', { calendar: 'gregory', numberingSystem: 'latn', year: 'numeric', month: 'short', day: '2-digit' });
   }
 
 
