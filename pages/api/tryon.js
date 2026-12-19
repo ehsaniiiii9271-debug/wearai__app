@@ -244,6 +244,10 @@ async function readGarmentTag(image) {
             attempts.push(buffer);
             if (meta.width > 1400) {
                 attempts.push(await sharp(buffer).resize({ width: 1000, withoutEnlargement: true }).toBuffer());
+            } else if (meta.width < 900) {
+                // A tight screenshot or a downscaled upload: jsqr wants about
+                // 2-3 px per module, so give it a 3x copy to look at.
+                attempts.push(await sharp(buffer).resize({ width: meta.width * 3 }).toBuffer());
             }
         }
 
