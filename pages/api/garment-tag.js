@@ -33,7 +33,42 @@ const { verifyFirebaseRequest } = require('../../lib/supabase');
 // small mark instead of a sticker. The QR itself keeps a 2-module quiet zone.
 const MAX_WIDTH = 1080;
 const BADGE_PX = 96;
+const BRAND_LABEL_PX = 20;
 const MARGIN_RATIO = 0.015;
+
+// The WearAI wordmark that sits above the QR, drawn as stroked paths instead of
+// <text> so the badge does not depend on fonts being installed where the
+// function runs.
+function brandLabelSvg(width) {
+    return Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + BRAND_LABEL_PX + '" viewBox="0 0 96 20">' +
+        '<rect width="96" height="20" fill="#ffffff"/>' +
+        '<g transform="translate(12,0)" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M2,4 L5.5,16 L9,7.5 L12.5,16 L16,4"/>' +
+        '<path d="M27,11 L18,11 A4.5,4.5 0 1 0 26.2,13.6"/>' +
+        '<circle cx="35" cy="11.5" r="4.5"/>' +
+        '<line x1="39.5" y1="7" x2="39.5" y2="16"/>' +
+        '<path d="M45,16 L45,7 M45,10.5 Q46,7 50.5,7.2"/>' +
+        '<path d="M54,16 L60,4 L66,16 M56.3,12.2 L63.7,12.2"/>' +
+        '<line x1="70" y1="4" x2="70" y2="16"/>' +
+        '</g></svg>'
+    );
+}
+
+async function withBrandLabel(qrPng) {
+    const label = await sharp(brandLabelSvg(BADGE_PX)).png().toBuffer();
+    return sharp({
+        create: {
+            width: BADGE_PX,
+            height: BADGE_PX + BRAND_LABEL_PX,
+            channels: 4,
+            background: { r: 255, g: 255, b: 255, alpha: 1 }
+        }
+    }).composite([
+        { input: label, top: 0, left: 0 },
+        { input: qrPng, top: BRAND_LABEL_PX, left: 0 }
+    ]).png().toBuffer();
+}
 
 function brandIdFromUid(uid) {
     return crypto.createHash('sha256').update(String(uid)).digest().readUInt32BE(0);
@@ -110,13 +145,14 @@ async function handler(req, res) {
     }
 
     const blob = tags.seal(tag, key);
-    const badge = await QRCode.toBuffer(tags.toQrText(blob), {
+    const qr = await QRCode.toBuffer(tags.toQrText(blob), {
         type: 'png',
         errorCorrectionLevel: 'M',
         margin: 2,
         width: BADGE_PX,
         color: { dark: '#000000ff', light: '#ffffffff' }
     });
+    const badge = await withBrandLabel(qr);
 
     // No photo, or an explicit request for it: hand back the badge on its own so
     // a seller working in Canva or Photoshop can place it themselves.
@@ -140,7 +176,7 @@ async function handler(req, res) {
     const tagged = await sharp(base)
         .composite([{
             input: badge,
-            top: Math.max(0, meta.height - margin - BADGE_PX),
+            top: Math.max(0, meta.height - margin - (BADGE_PX + BRAND_LABEL_PX)),
             left: Math.max(0, meta.width - margin - BADGE_PX)
         }])
         .png({ compressionLevel: 9 })
