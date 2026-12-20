@@ -45,7 +45,7 @@ function brandLabelSvg(width) {
         '<rect width="96" height="20" fill="#ffffff"/>' +
         '<g transform="translate(12,0)" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M2,4 L5.5,16 L9,7.5 L12.5,16 L16,4"/>' +
-        '<path d="M27,11.5 L18,11.5 A4.5,4.5 0 0 0 25.68,14.68"/>' +
+        '<path d="M26.4,13.75 A4.5,4.5 0 1 1 27,11.5 L18,11.5"/>' +
         '<circle cx="35" cy="11.5" r="4.5"/>' +
         '<line x1="39.5" y1="7" x2="39.5" y2="16"/>' +
         '<path d="M45,16 L45,7 M45,10.5 Q46,7 50.5,7.2"/>' +
