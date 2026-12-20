@@ -9,6 +9,8 @@ if (!admin.apps.length) {
     });
 }
 
+const { refillIfLow } = require('../../lib/code-refill');
+
 const FREE_USES_PER_CODE = 10;
 
 module.exports = async (req, res) => {
@@ -23,6 +25,8 @@ module.exports = async (req, res) => {
         const refRef = db.collection('referral_codes').doc(code);
         const codesRef = db.collection('codes').doc(code);
         const buyerRef = db.collection('users').doc(buyerUid);
+
+        let sellerUid = null;
 
         await db.runTransaction(async (tx) => {
             const snap = await tx.get(refRef);
@@ -45,11 +49,24 @@ module.exports = async (req, res) => {
 
             tx.update(refRef, { isUsed: true, usedByUid: buyerUid, usedByEmail: buyerEmail || null });
             if (codesSnap.exists) tx.update(codesRef, { isUsed: true, usedByUid: buyerUid, usedByEmail: buyerEmail || null });
+            sellerUid = data.creatorUid;
             tx.set(buyerRef, {
                 freeUsesRemaining: admin.firestore.FieldValue.increment(FREE_USES_PER_CODE),
                 seller_id: data.creatorUid
             }, { merge: true });
         });
+
+        // Keep the seller's list stocked: when a handful of unused codes are
+        // left, mint the next batch out of their remaining credits. Never fails
+        // the redemption.
+        if (sellerUid) {
+            try {
+                const minted = await refillIfLow(sellerUid);
+                if (minted) console.log('redeem-code: auto-refilled', minted, 'codes for', sellerUid);
+            } catch (refillError) {
+                console.error('redeem-code: auto refill failed:', refillError.message);
+            }
+        }
 
         const buyerAfter = await db.collection('users').doc(buyerUid).get();
         const freeUsesRemaining = buyerAfter.exists ? (buyerAfter.data().freeUsesRemaining || 0) : 0;

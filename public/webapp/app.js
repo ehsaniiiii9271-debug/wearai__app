@@ -2881,7 +2881,7 @@
       (!canGenerate
         ? '<p class="body-3 bold error" style="margin-top:6px">' +
           (S.isSellerTestMode ? 'Preview mode: get the Test Pack to generate real codes.' : 'Get the Test Pack to generate your referral codes.') + '</p>'
-        : '') +
+        : '<p class="body-3 muted" style="margin-top:6px">Auto-refill: when 10 codes are left, 100 more are minted from your credits automatically.</p>') +
       '<button class="btn outline full sm" id="sd-scan" style="margin-top:12px;text-transform:none;letter-spacing:0">&#128247; SCAN SIZE</button>' +
       '<button class="btn outline full sm" id="sd-tag" style="margin-top:10px;text-transform:none;letter-spacing:0">&#127991; ADD MODEL SIZE TO PHOTO</button>' +
       (S.referralMessage
