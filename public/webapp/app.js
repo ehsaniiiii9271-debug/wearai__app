@@ -31,7 +31,7 @@
   const REFERRAL_LINK_BASE = location.origin + '/r?pk=';    // AppConfig.REFERRAL_LINK_BASE
   const FREE_USES_DEFAULT = 3;                             // UserProfile.freeUsesRemaining
   const FREE_TEST_START = 3;                               // prefs "seller_free_test_remaining"
-  const FREE_TRIAL_MAX_CLOTHING = 3;                       // FreeTrialPolicy
+  const FREE_TRIAL_MAX_CLOTHING = 5;                       // FreeTrialPolicy
   const MAX_CLOTHING = 5;                                  // AITryOnScreen maxClothingPhotos
   const CODE_BATCH = 100;                                  // generate-code.js BATCH_SIZE
   // The $5 Test Pack grants only 5 credits. A 30-credit floor used to block
@@ -2291,7 +2291,7 @@
       '<div class="card" style="margin-top:20px">' +
       '<p class="title-md center">2&#65039;&#8419; Clothing Photos (up to ' + maxClothes + ')</p>' +
       '<p class="body-3 center" style="margin:4px 0 16px">' +
-      (S.isSellerTestMode ? 'Preview mode allows up to 3 clothing photos. Get the Test Pack for the full experience.' : 'Add multiple items: shirt, hat, pants...') +
+      (S.isSellerTestMode ? 'Preview mode allows up to 5 clothing photos. Get the Test Pack for the full experience.' : 'Add multiple items: shirt, hat, pants...') +
       '</p>' +
       clothesSlotHtml(maxClothes) +
       '</div>' +

@@ -28,12 +28,13 @@ const QRCode = require('qrcode');
 const tags = require('../../lib/garment-tag');
 const { verifyFirebaseRequest } = require('../../lib/supabase');
 
-// 96px on a 1080px image still decodes at 1080, at 720 and after JPEG q70
-// (measured with jsqr); the badge sits 1.5% from the corner so it reads as a
-// small mark instead of a sticker. The QR itself keeps a 2-module quiet zone.
+// 80px is the measured floor on a 1080px image: it still decodes at 1080,
+// after JPEG q75 and at 900px wide; at 720px the try-on reader's 3x upscale
+// resolves it. Anything smaller (76px and below) fails at 900px. The badge
+// sits 1.5% from the corner and the QR keeps a 2-module quiet zone.
 const MAX_WIDTH = 1080;
-const BADGE_PX = 96;
-const BRAND_LABEL_PX = 20;
+const BADGE_PX = 80;
+const BRAND_LABEL_PX = 17;
 const MARGIN_RATIO = 0.015;
 
 // The WearAI wordmark that sits above the QR, drawn as stroked paths instead of
