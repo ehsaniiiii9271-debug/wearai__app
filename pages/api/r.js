@@ -98,12 +98,17 @@ function renderShell(body) {
 
 // When this many credits (or fewer) are left on the link, the page shows the
 // seller a warning so they know to top up before buyers hit a dead link.
-const LOW_CREDIT_AT = 10;
+// The line scales with what the seller bought: ~2% of the purchased credits,
+// never below 5 ($30 pack -> 5, $1,000,000 -> 20,000).
+function lowCreditThreshold(total) {
+    return Math.max(5, Math.round((Number(total) || 0) * 0.02));
+}
 
-function renderForm({ sellerName, publicKey, totalRemaining }) {
+function renderForm({ sellerName, publicKey, totalRemaining, totalCredits }) {
     const name = escapeHtml(sellerName || 'this seller');
     const left = Number.isFinite(Number(totalRemaining)) ? Math.max(0, Math.floor(Number(totalRemaining))) : null;
-    const lowCredit = left !== null && left <= LOW_CREDIT_AT
+    const threshold = lowCreditThreshold(totalCredits || left || 0);
+    const lowCredit = left !== null && left <= threshold
         ? '<div class="low-credit" role="status">' + (left === 0
             ? '&#9888;&#65039; No try-on codes left on this link &mdash; the shop owner should top up in the WearAI app.'
             : '&#9888;&#65039; Only ' + left + ' try-on ' + (left === 1 ? 'code' : 'codes') +
@@ -610,6 +615,7 @@ module.exports = async (req, res) => {
     return res.status(200).send(renderForm({
         sellerName: linkPool.displayName(seller),
         publicKey,
-        totalRemaining
+        totalRemaining,
+        totalCredits: seller.totalCredits || 0
     }));
 };

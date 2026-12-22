@@ -39,6 +39,12 @@
   // batch at min(requested, credits, 100), so any positive balance works.
   const CODE_MIN_CREDITS = 1;
 
+  // Low-credit alert line: ~2% of what the seller bought, never below 5.
+  // $30 pack -> 5 credits, $1,000,000 -> 20,000 credits.
+  function lowCreditThreshold(total) {
+    return Math.max(5, Math.round((Number(total) || 0) * 0.02));
+  }
+
   // HomeScreen.homeBusinessPlans / homeBulkPlans
   const BUSINESS_PLANS = [
     { id: 'pack_1', title: 'Pack 1: 20 Codes', price: '$20', amount: '20' },
@@ -650,6 +656,7 @@
         uid: d.uid || uid,
         email: d.email || email || '',
         credits: Number(d.credits || 0),
+        totalCredits: Number(d.totalCredits || 0),
         socialPlatform: d.socialPlatform || 'Instagram',
         socialHandle: d.socialHandle || d.instagramPageId || '',
         instagramPageId: d.instagramPageId || d.socialHandle || '',
@@ -2752,7 +2759,7 @@
       '<div class="screen-body wide">' +
       '<div class="row between"><p class="bold" style="font-size:18px;margin:0">Available Credits: ' + credits + '</p>' +
       '<button class="text-btn" id="sd-refresh">Refresh Sync</button></div>' +
-      (credits <= 10
+      (credits <= lowCreditThreshold((S.sellerProfile && S.sellerProfile.totalCredits) || credits)
         ? '<p class="body-3 bold" style="margin:8px 0 0;color:var(--gold)">&#9888;&#65039; Low credits &mdash; top up so your link never runs out.</p>'
         : '') +
       '<div style="height:12px"></div>' +

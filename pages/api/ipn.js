@@ -99,7 +99,8 @@ module.exports = async (req, res) => {
             if (uid && creditsToAdd > 0) {
                 // اضافه کردن اعتبار به seller (به‌صورت atomic و امن)
                 await db.collection('sellers').doc(uid).set({
-                    credits: admin.firestore.FieldValue.increment(creditsToAdd)
+                    credits: admin.firestore.FieldValue.increment(creditsToAdd),
+                    totalCredits: admin.firestore.FieldValue.increment(creditsToAdd)
                 }, { merge: true });
 
                 // علامت‌گذاری برای جلوگیری از اضافه شدن چندباره

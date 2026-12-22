@@ -60,7 +60,8 @@ async function settle(db, orderRef, order, paymentStatus) {
         if (current.credited === true) return false;
         tx.set(orderRef, { credited: true, status: paymentStatus }, { merge: true });
         tx.set(db.collection('sellers').doc(uid), {
-            credits: admin.firestore.FieldValue.increment(creditsToAdd)
+            credits: admin.firestore.FieldValue.increment(creditsToAdd),
+            totalCredits: admin.firestore.FieldValue.increment(creditsToAdd)
         }, { merge: true });
         return true;
     });

@@ -49,10 +49,12 @@ module.exports = async (req, res) => {
             const snapshot = await transaction.get(sellerRef);
             const currentCredits = Number(snapshot.data()?.credits || 0);
             const updatedCredits = Number.isFinite(currentCredits) ? currentCredits + creditsToAdd : creditsToAdd;
+            const currentTotal = Number(snapshot.data()?.totalCredits || 0);
             transaction.set(sellerRef, {
                 uid: user.uid,
                 email,
-                credits: updatedCredits
+                credits: updatedCredits,
+                totalCredits: (Number.isFinite(currentTotal) ? currentTotal : 0) + creditsToAdd
             }, { merge: true });
             return updatedCredits;
         });
