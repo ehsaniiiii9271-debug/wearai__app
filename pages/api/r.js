@@ -35,6 +35,7 @@ function renderShell(body) {
          text-align:center;margin:0 0 16px;font-weight:700}
   h1{font-size:22px;line-height:1.25;margin:0 0 8px;text-align:center;font-weight:700;color:#F5F1E8}
   .sub{color:#B8B3A7;font-size:14px;line-height:1.5;text-align:center;margin:0 0 20px}
+  .low-credit{margin:0 0 16px;padding:10px 12px;border-radius:10px;background:rgba(255,193,7,.12);border:1px solid rgba(255,193,7,.45);color:#FFC107;font-size:13px;line-height:1.45;text-align:center}
   .tabs{display:flex;margin:0 0 20px;border-bottom:1px solid rgba(255,255,255,.12)}
   .tab{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:#B8B3A7;
        font-size:15px;font-weight:700;padding:12px 8px;cursor:pointer}
@@ -95,8 +96,19 @@ function renderShell(body) {
 </html>`;
 }
 
-function renderForm({ sellerName, publicKey }) {
+// When this many credits (or fewer) are left on the link, the page shows the
+// seller a warning so they know to top up before buyers hit a dead link.
+const LOW_CREDIT_AT = 10;
+
+function renderForm({ sellerName, publicKey, totalRemaining }) {
     const name = escapeHtml(sellerName || 'this seller');
+    const left = Number.isFinite(Number(totalRemaining)) ? Math.max(0, Math.floor(Number(totalRemaining))) : null;
+    const lowCredit = left !== null && left <= LOW_CREDIT_AT
+        ? '<div class="low-credit" role="status">' + (left === 0
+            ? '&#9888;&#65039; No try-on codes left on this link &mdash; the shop owner should top up in the WearAI app.'
+            : '&#9888;&#65039; Only ' + left + ' try-on ' + (left === 1 ? 'code' : 'codes') +
+              ' left on this link &mdash; the shop owner may want to top up soon.') + '</div>'
+        : '';
     return renderShell(`
     <div class="lang-row">
       <select id="lang" aria-label="Language">
@@ -112,6 +124,7 @@ function renderForm({ sellerName, publicKey }) {
 
     <h1 data-i18n="title">Get your referral code</h1>
     <p class="sub" id="subline">${name} is giving you one free WearAI code. Sign in and it will appear here.</p>
+    ${lowCredit}
 
     <div id="step-auth">
       <div class="tabs" role="tablist">
@@ -596,6 +609,7 @@ module.exports = async (req, res) => {
     // in an <iframe> on their own site, and the buyer never leaves that page.
     return res.status(200).send(renderForm({
         sellerName: linkPool.displayName(seller),
-        publicKey
+        publicKey,
+        totalRemaining
     }));
 };

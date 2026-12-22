@@ -2752,6 +2752,9 @@
       '<div class="screen-body wide">' +
       '<div class="row between"><p class="bold" style="font-size:18px;margin:0">Available Credits: ' + credits + '</p>' +
       '<button class="text-btn" id="sd-refresh">Refresh Sync</button></div>' +
+      (credits <= 10
+        ? '<p class="body-3 bold" style="margin:8px 0 0;color:var(--gold)">&#9888;&#65039; Low credits &mdash; top up so your link never runs out.</p>'
+        : '') +
       '<div style="height:12px"></div>' +
       '<div class="card" id="sd-link-card"><p class="body-3 center">Loading your referral link...</p></div>' +
       '<div class="tabs" style="margin:12px 0 0">' +
