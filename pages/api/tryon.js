@@ -478,11 +478,26 @@ function fitInstruction(bodyM, garmentM) {
             'button closed), and the flesh presses visibly against the cloth. Do not enlarge, resize ' +
             'or re-cut the garment to make it fit, and do not hide the gap with folds or shadow.'
         );
-    } else if (loose.length && loose.length === pairs.length) {
+    } else if (loose.length) {
+        // Some dimensions are much larger while others (a shoulder or sleeve)
+        // still match. This used to fall through to "close -> normal fit",
+        // which told the model to tailor the garment in -- the exact opposite
+        // of what the numbers say. Any loose dimension now wins.
+        const looseLabels = loose.map((p) => FIT_LABELS[p.key]).join(' and ');
+        const most = Math.round(Math.max(...loose.map((p) => p.diff)));
         parts.push(
-            'Every measurement is larger than the body, so this garment is oversized on it. Let it ' +
-            'hang loose with visible excess fabric and dropped shoulders rather than tailoring it in.'
+            `This garment is genuinely too large at the ${looseLabels} -- up to ${most} cm extra. ` +
+            'It MUST look too big there: the fabric hangs loosely with visible ease and folds, a ' +
+            'gap between cloth and body, sleeves wider than the arms, the blouse billowing away ' +
+            'from the waist and the trousers loose at the thighs and calves. Do not tailor it in ' +
+            'or make it look fitted.'
         );
+        if (loose.length === pairs.length) {
+            parts.push(
+                'Every measurement is larger than the body, so this garment is oversized on it. Let it ' +
+                'hang loose with visible excess fabric and dropped shoulders rather than tailoring it in.'
+            );
+        }
     } else {
         parts.push('These measurements are close, so the garment should sit as a normal fit.');
     }
