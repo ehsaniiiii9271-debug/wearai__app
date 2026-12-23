@@ -942,7 +942,10 @@ export default async function handler(req, res) {
             imageMime: generated.imageMime,
             model: usedModel,
             freeUsesRemaining,
-            quotaCharged
+            quotaCharged,
+            debugFit: process.env.TRYON_DEBUG_FIT ? fit : undefined,
+            debugGarment: process.env.TRYON_DEBUG_FIT ? garmentMeasurements : undefined,
+            debugBody: process.env.TRYON_DEBUG_FIT ? bodyMeasurements : undefined
         });
     } catch (error) {
         return sendError(res, error);
