@@ -10,6 +10,8 @@ if (!admin.apps.length) {
     });
 }
 
+const { isBuyerPack, settleBuyerOrder } = require('../../lib/buyer-code');
+
 const PAID_STATUSES = ['confirmed', 'finished'];
 
 /**
@@ -47,7 +49,14 @@ async function settle(db, orderRef, order, paymentStatus) {
 
     await orderRef.set({ status: paymentStatus }, { merge: true });
 
-    if (order.credited === true) return { status: paymentStatus, credited: true };
+    if (order.credited === true) {
+        return { status: paymentStatus, credited: true, code: order.buyerCode || null };
+    }
+
+    // Buyer renewal pack ($7 -> one fresh code + 10 try-ons): no seller credits.
+    if (isBuyerPack(order.packId)) {
+        return settleBuyerOrder(db, orderRef, order, paymentStatus);
+    }
 
     const creditsToAdd = Number(order.creditsToAdd) || 0;
     const uid = order.uid;
@@ -94,7 +103,8 @@ module.exports = async (req, res) => {
             return res.status(200).json({
                 status: order.status,
                 paid: true,
-                credited: order.credited === true
+                credited: order.credited === true,
+                code: order.buyerCode || null
             });
         }
 
@@ -111,7 +121,8 @@ module.exports = async (req, res) => {
         return res.status(200).json({
             status: settled.status,
             paid: PAID_STATUSES.includes(settled.status),
-            credited: settled.credited
+            credited: settled.credited,
+            code: settled.code || null
         });
 
     } catch (error) {

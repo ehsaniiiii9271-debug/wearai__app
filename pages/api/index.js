@@ -93,6 +93,7 @@ module.exports = async (req, res) => {
                 const db = admin.firestore();
                 await db.collection('orders').doc(orderId).set({
                     orderId: orderId, uid: uid, packId: packId, creditsToAdd: creditsToAdd,
+                    kind: String(packId) === 'buyer_code_7' ? 'buyer_code' : 'seller',
                     amount: body.price_amount || "", currency: body.price_currency || "",
                     status: "pending", credited: false,
                     createdAt: admin.firestore.FieldValue.serverTimestamp()

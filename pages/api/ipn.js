@@ -1,4 +1,5 @@
 const admin = require('firebase-admin');
+const { isBuyerPack, settleBuyerOrder } = require('../../lib/buyer-code');
 const crypto = require('crypto');
 
 if (!admin.apps.length) {
@@ -96,7 +97,15 @@ module.exports = async (req, res) => {
             const creditsToAdd = Number(order.creditsToAdd) || 0;
             const uid = order.uid;
 
-            if (uid && creditsToAdd > 0) {
+            if (isBuyerPack(order.packId)) {
+                // Buyer renewal pack: mint a fresh code + 10 try-ons, no seller credits.
+                try {
+                    const settled = await settleBuyerOrder(db, orderRef, order, status);
+                    console.log('Buyer pack settled for', uid, '| code', settled.code, '| credited', settled.credited);
+                } catch (buyerError) {
+                    console.error('Buyer pack settle failed:', buyerError.message);
+                }
+            } else if (uid && creditsToAdd > 0) {
                 // اضافه کردن اعتبار به seller (به‌صورت atomic و امن)
                 await db.collection('sellers').doc(uid).set({
                     credits: admin.firestore.FieldValue.increment(creditsToAdd),

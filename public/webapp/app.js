@@ -85,6 +85,11 @@
     { id: 'pack_4', title: 'Pack 4: 120 Codes', price: '$120' }
   ];
 
+  // Buyer renewal pack: after the 10 free try-ons from a seller's code, the
+  // buyer buys ONE fresh code for $7 (never a seller's code, never the code
+  // they already used). Settled server-side in lib/buyer-code.js.
+  const BUYER_PACK = { id: 'buyer_code_7', price: '7' };
+
   // AdminHelper.getExpectedCreditsForPack
   const PACK_CREDITS = {
     test_5: 5,
@@ -916,11 +921,14 @@
       // which stopped trousers turning into shorts but also turned every
       // t-shirt long-sleeved and every pair of shorts into jeans. Match the
       // garment photo in both directions instead.
-      'Dress the person in the garments exactly as they appear in the garment photos: same ' +
-        'colour, print, fabric, fit, sleeve length and hem length. A short-sleeve top stays ' +
-        'short-sleeved and a long-sleeve top stays long-sleeved; shorts stay shorts and stop ' +
-        'above the knee; full-length trousers reach the ankles. Never lengthen, shorten, crop ' +
-        'or change the cut or proportions of any garment.',
+      'Dress the person in the garments shown in the garment photos: same colour, print, ' +
+        'fabric, design, sleeve length and hem length. A short-sleeve top stays short-sleeved ' +
+        'and a long-sleeve top stays long-sleeved; shorts stay shorts and stop above the knee; ' +
+        'full-length trousers reach the ankles. Never lengthen, shorten, crop or change the ' +
+        'design of any garment.',
+      'The FIT (how tight or loose the garment sits) must follow the body measurements given ' +
+        'below — ignore how tight or loose the garment looks on the model in the garment photo. ' +
+        'A slim body must make the garment look loose; a fuller body must make it look tight.',
       "Keep the person's face, hair, body position, pose, hands, background and " +
         'camera angle exactly as in the original photo. Only the clothing changes.'
     ];
@@ -999,6 +1007,7 @@
       if (res && res.code === 'NO_CREDITS') {
         syncQuotaFromServer(0);
         await alertBox('Out of free images', res.error || 'Redeem a new code to continue.');
+        S.paywallTab = 0;
         navigate('paywall');
         return;
       }
@@ -1097,6 +1106,11 @@
         const res = await postJSON('/api/admin-add-test-credits', { pack_id: packId, amount },
           token ? { Authorization: 'Bearer ' + token } : {});
         if (!res || !res.success) throw new Error((res && res.error) || 'Could not add admin credits.');
+        if (packId === BUYER_PACK.id) {
+          S.payment = { state: 'success', code: res.buyerCode || null };
+          render();
+          return;
+        }
         if (S.sellerProfile && typeof res.credits === 'number') S.sellerProfile.credits = res.credits;
         await ensurePublicKey(null);
         S.payment = { state: 'success' };
@@ -1130,6 +1144,7 @@
       S.payment = {
         state: 'waiting',
         orderId: orderId,
+        packId: packId,
         address: address,
         amount: res.pay_amount || 0,
         currency: res.pay_currency || 'usdttrc20',
@@ -1158,6 +1173,13 @@
         const res = await getJSON('/api/check-payment?order_id=' + encodeURIComponent(orderId));
         if (res && res.paid) {
           stopPoll();
+          // Buyer renewal pack: the server minted a fresh code and added 10
+          // try-ons. No seller profile, no public key — just show the code.
+          if (S.payment && S.payment.packId === BUYER_PACK.id) {
+            S.payment = { state: 'success', code: res.code || null };
+            render();
+            return;
+          }
           await ensurePublicKey(orderId);
           S.isSellerTestMode = false;
           S.isSellerPreview = false;
@@ -1801,7 +1823,7 @@
     if (trialBuyer) trialBuyer.onclick = () => {
       if (!S.user || S.user.isAnonymous) { S.pendingFreeTrial = true; navigate('login'); return; }
       if (isAdmin() || S.freeTestRemaining > 0) { startSellerFreeTest(); navigate('ai_try_on'); }
-      else { toast('Your 3 preview renders are used up. Buy a package to keep creating.'); navigate('paywall'); }
+      else { S.paywallTab = 1; toast('Your 3 preview renders are used up. Buy a package to keep creating.'); navigate('paywall'); }
     };
     const trialBiz = $('#hm-trial-biz');
     if (trialBiz) trialBiz.onclick = () => {
@@ -2424,58 +2446,78 @@
   /* ------------------------------------------------------------------ Paywall */
   Views.paywall = function () {
     const isBuyer = S.paywallTab === 0;
-    const features = isBuyer
-      ? ['Unlimited AI virtual try-on previews', 'Ultra-high resolution output results', 'Lightning-fast priority server queueing', 'Save unlimited outfits to your style log']
-      : ['Generate Premium Codes for customers', 'Bulk try-on generation APIs (Coming Soon)', 'Dedicated Account Manager', 'Custom branding integration'];
     const plan = PAYWALL_PLANS[S.paywallPlan];
-    const flow = S.payment;
+    const flow = S.payment || { state: 'idle' };
+
+    const paymentPanel =
+      flow.state === 'creating'
+        ? '<div class="center"><div class="pulse"></div><p class="body-3" style="margin-top:8px">Creating payment...</p></div>'
+        : flow.state === 'waiting'
+          ? payWaitingHtml(flow)
+          : flow.state === 'success'
+            ? (isBuyer
+              ? '<div class="pay-panel"><p style="font-size:48px;margin:0">&#9989;</p>' +
+                '<p class="title-md" style="margin:8px 0">&#9989; Payment Confirmed!</p>' +
+                (flow.code
+                  ? '<p class="body-3" style="margin:0 0 4px">Your new code:</p>' +
+                    '<p class="title-md gold" style="letter-spacing:2px;margin:0 0 10px">' + esc(flow.code) + '</p>'
+                  : '') +
+                '<p class="body-3" style="margin:0">10 more try-ons added to your account.</p>' +
+                '<button class="btn full sm" id="pw-pay-create" style="margin-top:16px;text-transform:none;letter-spacing:0">Start creating</button></div>'
+              : '<div class="pay-panel"><p style="font-size:48px;margin:0">&#9989;</p>' +
+                '<p class="title-md" style="margin:8px 0">&#9989; Payment Confirmed!</p>' +
+                '<p class="body-3" style="margin:0">Credits added to your account.</p>' +
+                '<button class="btn full sm" id="pw-pay-dashboard" style="margin-top:16px;text-transform:none;letter-spacing:0">Go to Seller Dashboard</button>' +
+                '<button class="text-btn plain" id="pw-pay-ok">Close</button></div>')
+            : flow.state === 'error'
+              ? '<div class="center"><p class="error body-3">' + esc(flow.message) + '</p>' +
+                '<button class="btn sm flat" id="pw-pay-retry" style="margin-top:8px;text-transform:none;letter-spacing:0">Try Again</button></div>'
+              : S.user
+                ? '<button class="btn full" id="pw-buy">' + (isBuyer ? 'BUY &middot; $7' : 'BUY') + '</button>'
+                : '<button class="btn full" id="pw-login">LOG IN TO BUY</button>' +
+                  '<p class="tiny error center" style="margin-top:8px">You must be logged in to proceed with payment.</p>';
+
+    const redeemCard =
+      '<div class="card flat" style="background:var(--surface-variant)">' +
+      '<p class="title-md center" style="margin:0 0 8px">Have a referral code?</p>' +
+      '<div class="row gap-sm"><input class="input plain grow" id="pw-code" placeholder="Enter Code" style="text-transform:uppercase">' +
+      '<button class="btn sm flat" id="pw-redeem">Redeem</button></div>' +
+      (S.referralMessage ? '<p class="tiny ' + (/success/i.test(S.referralMessage) ? 'success' : 'error') + ' center" style="margin:8px 0 0">' + esc(S.referralMessage) + '</p>' : '') +
+      '</div>';
+
+    const buyerBody =
+      '<div style="width:64px;height:64px;border-radius:18px;margin:0 auto;background:rgba(212,175,55,.15);display:grid;place-items:center;font-size:30px;color:var(--primary)">&#11088;</div>' +
+      '<h1 class="headline center" style="margin-top:16px">You\'ve used your 10 free try-ons</h1>' +
+      '<p class="body-2 center" style="margin-top:12px">Get a new code and keep creating &mdash; 10 more try-ons.</p>' +
+      '<div class="stack" style="margin-top:24px">' +
+      '<div class="plan" data-selected="true">' +
+      '<div class="grow"><div class="body-2 bold">1 new code</div>' +
+      '<div class="body-3">10 more try-ons</div>' +
+      '<div style="font-size:20px;font-weight:800">$7</div></div><div class="radio"></div></div>' +
+      '</div>' +
+      '<div style="height:20px"></div>' + paymentPanel +
+      '<div style="height:16px"></div>' + redeemCard;
+
+    const businessBody =
+      '<div class="stack">' + ['Generate Premium Codes for customers', 'Bulk try-on generation APIs (Coming Soon)', 'Dedicated Account Manager', 'Custom branding integration'].map((f) =>
+        '<div class="feature"><span class="tick">&#10003;</span><span>' + esc(f) + '</span></div>').join('') + '</div>' +
+      '<p class="title-md gold" style="margin:24px 0 12px;letter-spacing:1px">Business Photo Plans</p>' +
+      '<div class="stack">' + PAYWALL_PLANS.map((p, i) =>
+        '<div class="plan" data-selected="' + (S.paywallPlan === i) + '" data-pplan="' + i + '">' +
+        '<div class="grow"><div class="body-2 bold">' + esc(p.title) + '</div>' +
+        '<div style="font-size:20px;font-weight:800">' + esc(p.price) + '</div></div><div class="radio"></div></div>').join('') + '</div>' +
+      '<div style="height:24px"></div>' + paymentPanel;
 
     setScreen(
       '<div class="screen">' + topbar({ plain: true, left: backBtn('home'), small: true, title: '' }) +
       '<div class="screen-body narrow">' +
-      '<div style="width:64px;height:64px;border-radius:18px;margin:0 auto;background:rgba(212,175,55,.15);display:grid;place-items:center;font-size:30px;color:var(--primary)">&#11088;</div>' +
-      '<p class="eyebrow" style="margin-top:16px">WEARAI PREMIUM</p>' +
-      '<h1 class="headline center" style="margin-top:8px">Unlock Your Complete Fashion Studio</h1>' +
-      '<p class="body-2 center" style="margin-top:12px">Gain unrestricted styling capabilities, premium fits, and limitless virtual styling.</p>' +
-      '<div class="tabs" style="margin:24px 0">' +
-      '<button class="tab" data-ptab="0" aria-selected="' + isBuyer + '">Buyer</button>' +
-      '<button class="tab" data-ptab="1" aria-selected="' + !isBuyer + '">For Business</button>' +
-      '</div>' +
-      '<div class="stack">' + features.map((f) => '<div class="feature"><span class="tick">&#10003;</span><span>' + esc(f) + '</span></div>').join('') + '</div>' +
-      (!isBuyer
-        ? '<p class="title-md gold" style="margin:24px 0 12px;letter-spacing:1px">Business Photo Plans</p>' +
-          '<div class="stack">' + PAYWALL_PLANS.map((p, i) =>
-            '<div class="plan" data-selected="' + (S.paywallPlan === i) + '" data-pplan="' + i + '">' +
-            '<div class="grow"><div class="body-2 bold">' + esc(p.title) + '</div>' +
-            '<div style="font-size:20px;font-weight:800">' + esc(p.price) + '</div></div><div class="radio"></div></div>').join('') + '</div>' +
-          '<div style="height:24px"></div>' +
-          (flow.state === 'creating'
-            ? '<div class="center"><div class="pulse"></div><p class="body-3" style="margin-top:8px">Creating payment...</p></div>'
-            : flow.state === 'waiting'
-              ? payWaitingHtml(flow)
-              : flow.state === 'success'
-                ? '<div class="pay-panel"><p style="font-size:48px;margin:0">&#9989;</p>' +
-                  '<p class="title-md" style="margin:8px 0">&#9989; Payment Confirmed!</p>' +
-                  '<p class="body-3" style="margin:0">Credits added to your account.</p>' +
-                  '<button class="btn full sm" id="pw-pay-dashboard" style="margin-top:16px;text-transform:none;letter-spacing:0">Go to Seller Dashboard</button>' +
-                  '<button class="text-btn plain" id="pw-pay-ok">Close</button></div>'
-                : flow.state === 'error'
-                  ? '<div class="center"><p class="error body-3">' + esc(flow.message) + '</p>' +
-                    '<button class="btn sm flat" id="pw-pay-retry" style="margin-top:8px;text-transform:none;letter-spacing:0">Try Again</button></div>'
-                  : S.user
-                    ? '<button class="btn full" id="pw-buy">BUY</button>'
-                    : '<button class="btn full" id="pw-login">LOG IN TO BUY</button>' +
-                      '<p class="tiny error center" style="margin-top:8px">You must be logged in to proceed with payment.</p>')
-        : '') +
-      '<div style="height:16px"></div>' +
       (isBuyer
-        ? '<div class="card flat" style="background:var(--surface-variant)">' +
-          '<p class="title-md center" style="margin:0 0 8px">Have a referral code?</p>' +
-          '<div class="row gap-sm"><input class="input plain grow" id="pw-code" placeholder="Enter Code" style="text-transform:uppercase">' +
-          '<button class="btn sm flat" id="pw-redeem">Redeem</button></div>' +
-          (S.referralMessage ? '<p class="tiny ' + (/success/i.test(S.referralMessage) ? 'success' : 'error') + ' center" style="margin:8px 0 0">' + esc(S.referralMessage) + '</p>' : '') +
-          '</div>'
-        : '') +
+        ? buyerBody
+        : '<div style="width:64px;height:64px;border-radius:18px;margin:0 auto;background:rgba(212,175,55,.15);display:grid;place-items:center;font-size:30px;color:var(--primary)">&#11088;</div>' +
+          '<p class="eyebrow" style="margin-top:16px">WEARAI PREMIUM</p>' +
+          '<h1 class="headline center" style="margin-top:8px">Unlock Your Complete Fashion Studio</h1>' +
+          '<p class="body-2 center" style="margin-top:12px">Gain unrestricted styling capabilities, premium fits, and limitless virtual styling.</p>' +
+          '<div style="height:24px"></div>' + businessBody) +
       '<button class="text-btn plain full" id="pw-close" style="margin-top:16px">NOT NOW, BACK TO APP</button>' +
       '</div></div>'
     );
@@ -2495,15 +2537,20 @@
       Views.paywall();
     };
     const buy = $('#pw-buy');
-    if (buy) buy.onclick = () => createPayment(plan.price.replace('$', ''), plan.id);
+    if (buy) buy.onclick = () => (isBuyer
+      ? createPayment(BUYER_PACK.price, BUYER_PACK.id)
+      : createPayment(plan.price.replace('$', ''), plan.id));
     const login = $('#pw-login');
     if (login) login.onclick = () => {
-      S.pendingPack = { packId: plan.id, amount: plan.price.replace('$', '') };
+      S.pendingPack = isBuyer
+        ? { packId: BUYER_PACK.id, amount: BUYER_PACK.price }
+        : { packId: plan.id, amount: plan.price.replace('$', '') };
       navigate('login');
     };
     const ok = $('#pw-pay-ok'); if (ok) ok.onclick = resetPayment;
     const retry = $('#pw-pay-retry'); if (retry) retry.onclick = resetPayment;
     const dash = $('#pw-pay-dashboard'); if (dash) dash.onclick = () => { resetPayment(); navigate('seller_dashboard'); };
+    const create = $('#pw-pay-create'); if (create) create.onclick = () => { resetPayment(); navigate('ai_try_on'); };
     bindPayButtons();
   };
 

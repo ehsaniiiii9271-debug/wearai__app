@@ -31,6 +31,17 @@ module.exports = async (req, res) => {
         }
 
         const requestedPack = String(req.body?.pack_id || '').trim();
+
+        // Buyer renewal pack: mint a fresh buyer code + 10 try-ons for the admin
+        // account, exactly like a paid order would (settleBuyerOrder).
+        if (requestedPack === 'buyer_code_7') {
+            const { settleBuyerOrder } = require('../../lib/buyer-code');
+            const db = admin.firestore();
+            const orderRef = db.collection('orders').doc('ADMIN_BUYER_' + Date.now());
+            const settled = await settleBuyerOrder(db, orderRef, { uid: user.uid, orderId: orderRef.id }, 'finished');
+            return res.status(200).json({ success: true, credits: 0, buyerCode: settled.code });
+        }
+
         let creditsToAdd = PACK_CREDITS[requestedPack];
 
         // Custom amounts and the slider tiers are not fixed packs: codes are

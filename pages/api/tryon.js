@@ -112,13 +112,14 @@ export const config = {
 // long-sleeve top and every pair of shorts into jeans. Reproduce what the
 // garment photo shows, in both directions.
 const DEFAULT_PROMPT =
-    'Dress the person in the garments exactly as they appear in the garment photos: same ' +
-    'colour, print, fabric, fit, sleeve length and hem length. A short-sleeve top stays ' +
-    'short-sleeved and a long-sleeve top stays long-sleeved; shorts stay shorts and stop ' +
-    'above the knee; full-length trousers reach the ankles. Never lengthen, shorten, crop ' +
-    'or change the cut or proportions of any garment. Keep the person\'s face, hair, body ' +
-    'position, pose, hands, background and camera angle exactly as in the first image. ' +
-    'Only the clothing changes.';
+    'Dress the person in the garments shown in the garment photos: same colour, print, fabric, ' +
+    'design, sleeve length and hem length. A short-sleeve top stays short-sleeved and a ' +
+    'long-sleeve top stays long-sleeved; shorts stay shorts and stop above the knee; ' +
+    'full-length trousers reach the ankles. Never lengthen, shorten, crop or change the design ' +
+    'of any garment. The FIT (how tight or loose the garment sits) follows the body ' +
+    'measurements given below, not how it looks on the model in the garment photo. Keep the ' +
+    'person\'s face, hair, body position, pose, hands, background and camera angle exactly as ' +
+    'in the first image. Only the clothing changes.';
 
 class ApiError extends Error {
     constructor(status, code, message, detail) {
@@ -394,7 +395,11 @@ function fitInstruction(bodyM, garmentM) {
             parts.push(
                 `This body is far slimmer than average at the ${tier.farLoose.join(', ')}. The garment ` +
                 'must hang VERY LOOSELY there -- clearly oversized, with folds and a visible gap ' +
-                'between cloth and body; it must not cling or look fitted.'
+                'between cloth and body; it must not cling or look fitted. The blouse/shirt must ' +
+                'billow away from the body (a visible gap at the waist and under the arms, sleeves ' +
+                'wider than the arms, fabric folded), and the trousers must be loose at the thighs ' +
+                'and calves. It must look like the same garment in a size that is clearly too big ' +
+                'for this person.'
             );
         }
         if (tier.loose.length) {
@@ -432,7 +437,9 @@ function fitInstruction(bodyM, garmentM) {
             parts.push(
                 `This body is far fuller than average at the ${tier.farSnug.join(', ')}. The garment ` +
                 'must sit VERY TIGHT there -- stretched across the body, seams pulling, fabric ' +
-                'clinging, no loose cloth at all.'
+                'clinging, no loose cloth at all. If the garment has buttons at the front, at ' +
+                'least one or two buttons must be visibly open and gaping apart, the fabric ' +
+                'pulled apart between the buttons; never render every button closed.'
             );
         }
 
@@ -440,9 +447,11 @@ function fitInstruction(bodyM, garmentM) {
         const waist = Number(bodyM.waist) || 0;
         if (chest >= 110 || waist >= 95) {
             parts.push('The body is larger than the garment. Render the garment TIGHT on it: ' +
-                'fabric stretched across the chest and stomach, buttons straining and pulling open ' +
-                'at the front, seams taut, the belly pressing visibly through the fabric. Do not ' +
-                'enlarge the garment to make it fit.');
+                'fabric stretched across the chest and stomach, seams taut, the belly pressing ' +
+                'visibly through the fabric. On a button-front shirt at least one or two buttons ' +
+                'MUST be visibly undone and gaping open at the front -- never render a ' +
+                'button-front shirt fully closed on this body. Do not enlarge the garment to ' +
+                'make it fit.');
         }
         return parts.join(' ');
     }
@@ -464,9 +473,10 @@ function fitInstruction(bodyM, garmentM) {
         parts.push(
             `This garment is genuinely too small at the ${tight.map((p) => FIT_LABELS[p.key]).join(' and ')} ` +
             `-- ${Math.abs(worst.diff)} cm short at the ${FIT_LABELS[worst.key]}. It MUST look too small: ` +
-            'the fabric stretches across the body, seams pull taut, buttons strain and gape, and the ' +
-            'flesh presses visibly against the cloth. Do not enlarge, resize or re-cut the garment to ' +
-            'make it fit, and do not hide the gap with folds or shadow.'
+            'the fabric stretches across the body, seams pull taut, buttons strain and gape open ' +
+            '(at least one or two buttons visibly undone on a button-front shirt -- never every ' +
+            'button closed), and the flesh presses visibly against the cloth. Do not enlarge, resize ' +
+            'or re-cut the garment to make it fit, and do not hide the gap with folds or shadow.'
         );
     } else if (loose.length && loose.length === pairs.length) {
         parts.push(
