@@ -976,10 +976,7 @@ export default async function handler(req, res) {
             imageMime: generated.imageMime,
             model: usedModel,
             freeUsesRemaining,
-            quotaCharged,
-            debugFit: fit,
-            debugGarment: garmentMeasurements,
-            debugBody: bodyMeasurements
+            quotaCharged
         });
     } catch (error) {
         return sendError(res, error);
