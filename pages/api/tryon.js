@@ -943,9 +943,9 @@ export default async function handler(req, res) {
             model: usedModel,
             freeUsesRemaining,
             quotaCharged,
-            debugFit: process.env.TRYON_DEBUG_FIT ? fit : undefined,
-            debugGarment: process.env.TRYON_DEBUG_FIT ? garmentMeasurements : undefined,
-            debugBody: process.env.TRYON_DEBUG_FIT ? bodyMeasurements : undefined
+            debugFit: fit,
+            debugGarment: garmentMeasurements,
+            debugBody: bodyMeasurements
         });
     } catch (error) {
         return sendError(res, error);
