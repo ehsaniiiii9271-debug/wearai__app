@@ -372,6 +372,10 @@ function plausibleGarment(measurements) {
  * unconditionally.
  */
 function fitInstruction(bodyM, garmentM) {
+    const heightCm = Number(bodyM && bodyM.height);
+    const heightNote = heightCm > 0
+        ? `The person is ${Math.round(heightCm)} cm tall; keep their proportions consistent with that height. `
+        : '';
     const pairs = [];
     FIT_FIELDS.forEach((key) => {
         const body = Number(bodyM && bodyM[key]);
@@ -387,6 +391,7 @@ function fitInstruction(bodyM, garmentM) {
         const stated = FIT_FIELDS
             .filter((k) => Number(bodyM && bodyM[k]) > 0)
             .map((k) => `${FIT_LABELS[k]} ${Math.round(Number(bodyM[k]))} cm`);
+        if (heightCm > 0) stated.unshift(`height ${Math.round(heightCm)} cm`);
         if (!stated.length) return '';
 
         const parts = [`Body measurements: ${stated.join(', ')}. Fit the garment to this body.`];
@@ -478,7 +483,7 @@ function fitInstruction(bodyM, garmentM) {
                 'button-front shirt fully closed on this body. Do not enlarge the garment to ' +
                 'make it fit.');
         }
-        return parts.join(' ');
+        return heightNote + parts.join(' ');
     }
 
     const lines = pairs.map((p) => {
@@ -527,7 +532,7 @@ function fitInstruction(bodyM, garmentM) {
         parts.push('These measurements are close, so the garment should sit as a normal fit.');
     }
 
-    return parts.join(' ');
+    return heightNote + parts.join(' ');
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -2060,7 +2060,7 @@
   }
 
   function measurementInputs(prefix) {
-    return ['waist|Waist Circumference', 'arm|Arm Circumference', 'chest|Chest Circumference',
+    return ['height|Height', 'waist|Waist Circumference', 'arm|Arm Circumference', 'chest|Chest Circumference',
       'thigh|Thigh Circumference', 'calf|Calf Circumference'].map((row) => {
       const p = row.split('|');
       return '<input class="input plain" id="' + prefix + '-' + p[0] + '" placeholder="' + p[1] + ' (cm)" inputmode="decimal" style="margin-bottom:12px">';
@@ -2069,7 +2069,7 @@
 
   function readMeasurements(prefix) {
     const out = {};
-    ['chest', 'waist', 'arm', 'thigh', 'calf'].forEach((k) => {
+    ['height', 'chest', 'waist', 'arm', 'thigh', 'calf'].forEach((k) => {
       const el = $('#' + prefix + '-' + k);
       const n = parseFloat((el && el.value) || '');
       if (Number.isFinite(n)) out[k] = n;
