@@ -334,6 +334,31 @@ const FIT_LABELS = {
     arm: 'arm', thigh: 'thigh', calf: 'calf'
 };
 
+// Plausible range (cm) for an adult garment's circumference/length. The vision
+// measurer can misread the scale -- a measuring tape lying in a flat-lay photo
+// produced chest 35 / waist 25 -- and comparing a real body against that says
+// "the garment is 15 cm too small", which renders tight, gaping clothes on a
+// body that should get loose ones. Anything outside the range is dropped; if
+// nothing plausible is left the body-only tier instructions take over.
+const GARMENT_PLAUSIBLE = {
+    chest: [60, 180], waist: [45, 170], hip: [65, 190], shoulder: [28, 70],
+    sleeve: [40, 95], inseam: [45, 105], arm: [20, 55], thigh: [35, 95],
+    calf: [22, 65], neck: [25, 60], height: [140, 210]
+};
+
+function plausibleGarment(measurements) {
+    if (!measurements) return null;
+    const out = {};
+    Object.keys(measurements).forEach((key) => {
+        const value = Number(measurements[key]);
+        if (!(value > 0)) return;
+        const range = GARMENT_PLAUSIBLE[key];
+        if (range && (value < range[0] || value > range[1])) return;
+        out[key] = value;
+    });
+    return Object.keys(out).length ? out : null;
+}
+
 /**
  * Turns two sets of numbers into a decision.
  *
@@ -877,6 +902,15 @@ export default async function handler(req, res) {
 
         if (!garmentMeasurements && garmentMeasured) {
             garmentMeasurements = garmentMeasured.result.measurements;
+        }
+        // Drop impossible numbers from the vision measurer before they reach
+        // the fit comparison (see GARMENT_PLAUSIBLE).
+        if (garmentMeasurements) {
+            const cleaned = plausibleGarment(garmentMeasurements);
+            if (!cleaned) {
+                console.warn('try-on: garment measurements were implausible, ignoring them:', JSON.stringify(garmentMeasurements));
+            }
+            garmentMeasurements = cleaned;
         }
 
         // What the person typed always wins; the photo only fills the gaps they
