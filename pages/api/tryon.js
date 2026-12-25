@@ -331,8 +331,50 @@ const FIT_FIELDS = ['chest', 'waist', 'hip', 'shoulder', 'sleeve', 'inseam', 'ar
 const FIT_LABELS = {
     chest: 'chest', waist: 'waist', hip: 'hip',
     shoulder: 'shoulders', sleeve: 'sleeve', inseam: 'inside leg',
-    arm: 'arm', thigh: 'thigh', calf: 'calf'
+    arm: 'arm', thigh: 'thigh', calf: 'calf',
+    outseam: 'outseam', skirtLength: 'skirt length', torsoLength: 'bodice length',
+    footLength: 'foot length', footWidth: 'foot width', shoeSize: 'shoe size',
+    head: 'head', wrist: 'wrist', neck: 'neck',
+    bagWidth: 'bag width', bagHeight: 'bag height', bagDepth: 'bag depth',
+    scarfLength: 'length', scarfWidth: 'width'
 };
+
+// The buyer's required measurements per garment category (mirrors
+// BUYER_CATEGORY_FIELDS in public/webapp/app.js). The server re-checks this
+// list before it spends a single vision call or render credit.
+const BUYER_CATEGORY_FIELDS = {
+    outerwear: ['height', 'chest', 'waist', 'hip', 'shoulder', 'arm', 'sleeve', 'neck'],
+    top: ['height', 'chest', 'waist', 'shoulder', 'arm', 'sleeve', 'neck'],
+    bottom: {
+        trousers: ['height', 'waist', 'hip', 'thigh', 'inseam', 'outseam'],
+        skirt: ['height', 'waist', 'hip', 'skirtLength']
+    },
+    dress: ['height', 'chest', 'waist', 'hip', 'shoulder', 'torsoLength', 'sleeve'],
+    suit: ['height', 'chest', 'waist', 'hip', 'shoulder', 'arm', 'sleeve', 'thigh', 'inseam', 'neck'],
+    shoes: ['footLength', 'footWidth'],
+    accessory: {
+        hat: ['head'], belt: ['waist'], bag: [], scarf: ['neck', 'scarfLength'],
+        necklace: ['neck'], bracelet: ['wrist'], other: []
+    }
+};
+
+const BUYER_FIELD_LABELS = {
+    height: 'Height', chest: 'Chest circumference', waist: 'Waist circumference', hip: 'Hip circumference',
+    shoulder: 'Shoulder width', arm: 'Upper arm circumference', sleeve: 'Sleeve length',
+    thigh: 'Thigh circumference', inseam: 'Inside leg', outseam: 'Outseam',
+    skirtLength: 'Skirt length', torsoLength: 'Bodice length',
+    footLength: 'Foot length', footWidth: 'Foot width',
+    head: 'Head circumference', wrist: 'Wrist circumference', neck: 'Neck circumference',
+    scarfLength: 'Scarf length'
+};
+
+function buyerFieldsFor(category, subtype) {
+    const spec = BUYER_CATEGORY_FIELDS[category];
+    if (!spec) return [];
+    if (Array.isArray(spec)) return spec;
+    const key = garmentTags.subtypeFor(category, subtype) || Object.keys(spec)[0];
+    return spec[key] || [];
+}
 
 // Plausible range (cm) for an adult garment's circumference/length. The vision
 // measurer can misread the scale -- a measuring tape lying in a flat-lay photo
@@ -371,13 +413,18 @@ function plausibleGarment(measurements) {
  * Returns '' when there is nothing to compare, so the caller can append it
  * unconditionally.
  */
-function fitInstruction(bodyM, garmentM) {
+function fitInstruction(bodyM, garmentM, categoryInfo) {
+    const cat = categoryInfo && categoryInfo.category ? categoryInfo.category : '';
+    const allowed = cat ? garmentTags.fieldsFor(cat, categoryInfo.subtype || '') : null;
+    const inCategory = (key) => !allowed || allowed.includes(key);
     const heightCm = Number(bodyM && bodyM.height);
     const heightNote = heightCm > 0
         ? `The person is ${Math.round(heightCm)} cm tall; keep their proportions consistent with that height. `
         : '';
     const pairs = [];
-    FIT_FIELDS.forEach((key) => {
+    FIT_FIELDS.concat(['outseam', 'skirtLength', 'torsoLength', 'footLength', 'footWidth', 'shoeSize', 'head', 'wrist',
+        'bagWidth', 'bagHeight', 'bagDepth', 'scarfLength', 'scarfWidth']).forEach((key) => {
+        if (!inCategory(key)) return;
         const body = Number(bodyM && bodyM[key]);
         const garment = Number(garmentM && garmentM[key]);
         if (!(body > 0) || !(garment > 0)) return;
@@ -388,8 +435,8 @@ function fitInstruction(bodyM, garmentM) {
         // numbers must still reach the model. This is the behaviour the app had
         // before measuring existed, kept so a buyer who skips the garment step
         // does not silently lose the fields they filled in.
-        const stated = FIT_FIELDS
-            .filter((k) => Number(bodyM && bodyM[k]) > 0)
+        const stated = FIT_FIELDS.concat(['outseam', 'skirtLength', 'torsoLength', 'footLength', 'footWidth', 'shoeSize', 'head', 'wrist'])
+            .filter((k) => inCategory(k) && Number(bodyM && bodyM[k]) > 0)
             .map((k) => `${FIT_LABELS[k]} ${Math.round(Number(bodyM[k]))} cm`);
         if (heightCm > 0) stated.unshift(`height ${Math.round(heightCm)} cm`);
         if (!stated.length) return '';
@@ -405,6 +452,7 @@ function fitInstruction(bodyM, garmentM) {
         const MID = { chest: 95, waist: 77, thigh: 56, arm: 29, calf: 36 };
         const tier = { farSnug: [], snug: [], slightSnug: [], normal: [], slightLoose: [], loose: [], farLoose: [] };
         ['chest', 'waist', 'thigh', 'arm', 'calf'].forEach((k) => {
+            if (!inCategory(k)) return;
             const v = Number(bodyM[k]) || 0;
             if (!(v > 0)) return;
             const d = (v - MID[k]) / MID[k];
@@ -475,7 +523,7 @@ function fitInstruction(bodyM, garmentM) {
 
         const chest = Number(bodyM.chest) || 0;
         const waist = Number(bodyM.waist) || 0;
-        if (chest >= 110 || waist >= 95) {
+        if (inCategory('waist') && (chest >= 110 || waist >= 95)) {
             parts.push('The body is larger than the garment. Render the garment TIGHT on it: ' +
                 'fabric stretched across the chest and stomach, seams taut, the belly pressing ' +
                 'visibly through the fabric. On a button-front shirt at least one or two buttons ' +
@@ -863,21 +911,55 @@ export default async function handler(req, res) {
             : null;
 
         // A tagged photo carries its own measurements inside a QR badge. Read
-        // that first: it is exact, and it is what lets a buyer skip the ruler /
-        // A4 / battery step entirely. Photos without a tag fall through to
-        // measureGarment exactly as before.
-        if (!garmentMeasurements) {
-            const tagged = await readGarmentTag(garments[0]);
-            if (tagged) {
-                garmentMeasurements = tagged.measurements;
-                console.log(`try-on: garment tag read (${tagged.size} ${tagged.category}, ` +
-                    `${Object.keys(tagged.measurements).length} measurements)`);
-            }
+        // every garment photo: the first tag supplies the measurements, and all
+        // of them tell the server which garment categories are being tried on.
+        const tagResults = [];
+        for (const g of garments) {
+            tagResults.push(await readGarmentTag(g));
+        }
+        const firstTag = tagResults.find(Boolean) || null;
+        if (!garmentMeasurements && firstTag) {
+            garmentMeasurements = firstTag.measurements;
+            console.log(`try-on: garment tag read (${firstTag.size} ${firstTag.subtype || firstTag.category}, ` +
+                `${Object.keys(firstTag.measurements).length} measurements)`);
+        }
+
+        // Which categories are being tried on: the QR tags on the photos, or --
+        // when no tag could be read -- the categories the buyer picked on the
+        // measurement tabs (sent as garmentCategories). Old clients send
+        // neither; they keep the legacy optional-measurements behaviour.
+        const requiredCats = [];
+        const addCat = (category, subtype) => {
+            if (!category || !BUYER_CATEGORY_FIELDS[category]) return;
+            const sub = garmentTags.subtypeFor(category, subtype);
+            const key = category + '|' + sub;
+            if (!requiredCats.some((c) => c.key === key)) requiredCats.push({ key, category, subtype: sub });
+        };
+        tagResults.forEach((t) => { if (t && t.category) addCat(t.category, t.subtype); });
+        if (!requiredCats.length && Array.isArray(body.garmentCategories)) {
+            body.garmentCategories.slice(0, 5).forEach((c) => { if (c && c.category) addCat(c.category, c.subtype); });
         }
 
         const typedBody = body.bodyMeasurements && Object.keys(body.bodyMeasurements).length
             ? body.bodyMeasurements
             : {};
+
+        // Every required measurement of the selected categories must be typed
+        // in before anything is spent: no vision call, no render, no credit.
+        if (requiredCats.length) {
+            const missing = [];
+            requiredCats.forEach((c) => {
+                buyerFieldsFor(c.category, c.subtype).forEach((f) => {
+                    if (!(Number(typedBody[f]) > 0)) missing.push(BUYER_FIELD_LABELS[f] || f);
+                });
+            });
+            if (missing.length) {
+                const unique = [...new Set(missing)];
+                throw new ApiError(400, 'MEASUREMENTS_REQUIRED',
+                    `Please fill in these measurements before generating: ${unique.join(', ')}.`);
+            }
+        }
+
         const missingBody = FIT_FIELDS.some((field) => !(Number(typedBody[field]) > 0));
 
         // Measurement runs on the same AvalAI key as the render. It used to call
@@ -933,7 +1015,8 @@ export default async function handler(req, res) {
 
         // The client sends the numbers, not a sentence: the comparison between
         // body and garment is arithmetic and belongs on the server.
-        const fit = fitInstruction(bodyMeasurements, garmentMeasurements);
+        const primaryCat = requiredCats[0] || null;
+        const fit = fitInstruction(bodyMeasurements, garmentMeasurements, primaryCat);
         const prompt = buildPrompt(body.prompt, garments.length) + (fit ? ' ' + fit : '');
 
         let generated;

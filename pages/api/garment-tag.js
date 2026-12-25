@@ -115,20 +115,21 @@ async function handler(req, res) {
     const body = req.body || {};
     const input = body.tag || {};
 
+    const category = input.category || 'outerwear';
     const tag = {
         brandId: brandIdFromUid(seller.uid),
-        category: input.category || 'outerwear',
+        category,
         size: input.size || 'one-size',
-        height: input.height,
-        chest: input.chest,
-        waist: input.waist,
-        hip: input.hip,
-        shoulder: input.shoulder,
-        sleeve: input.sleeve,
-        inseam: input.inseam,
-        thigh: input.thigh,
-        neck: input.neck
+        subtype: tags.subtypeFor(category, input.subtype)
     };
+    // Only the measurements that belong to this category/subtype are copied
+    // into the tag -- a stray chest value on a shoes tag is dropped here and
+    // never reaches the QR (encodePayload only writes fieldsFor()).
+    tags.fieldsFor(category, tag.subtype).forEach((name) => {
+        if (input[name] !== undefined && input[name] !== null && input[name] !== '') {
+            tag[name] = input[name];
+        }
+    });
 
     // encodePayload owns the rules, so the endpoint and the test suite cannot
     // drift apart: an impossible number is refused in both.
@@ -146,6 +147,9 @@ async function handler(req, res) {
     }
 
     const blob = tags.seal(tag, key);
+    // The v2 payload is bitmask-encoded so even a nine-field suit tag stays at
+    // 62 characters -- still a version-4 QR at ECC M, same 33 modules and the
+    // same 80px badge as v1.
     const qr = await QRCode.toBuffer(tags.toQrText(blob), {
         type: 'png',
         errorCorrectionLevel: 'M',

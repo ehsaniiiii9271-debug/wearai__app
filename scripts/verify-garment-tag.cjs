@@ -127,13 +127,14 @@ async function main() {
         category: 'outerwear',
         size: 'L',
         height: 178, chest: 96, waist: 81, hip: 98,
-        shoulder: 45, sleeve: 64, inseam: 80, thigh: 56, neck: 38
+        shoulder: 45, sleeve: 64, arm: 32, neck: 38
     };
 
     const blob = tags.seal(sample, KEY);
-    check('a sealed tag is 44 bytes', blob.length, tags.BLOB_BYTES);
+    // v2: 7 byte header + 1 mask byte + 8 values = 16 byte payload, + 12 nonce + 16 tag.
+    check('a sealed v2 tag is 44 bytes (same as v1)', blob.length, 12 + 16 + 16);
     const text = tags.toQrText(blob);
-    check('it becomes a 59 character QR payload', text.length, 59);
+    check('it becomes a 59 character QR payload (same as v1)', text.length, 59);
     checkThat('the QR payload is url-safe', /^[A-Za-z0-9_-]+$/.test(text), text);
 
     const reopened = tags.open(tags.fromQrText(text), KEY);
@@ -171,8 +172,67 @@ async function main() {
     const partial = tags.open(tags.seal(
         { brandId: 1, category: 'top', size: 'M', height: 170, chest: 92 }, KEY), KEY);
     check('a partly filled tag still opens', partial.chest, 92);
-    check('a measurement left blank stores as 0', partial.waist, 0);
+    checkThat('a measurement left blank is not stored at all', partial.waist === undefined);
     checkThat('and describe() does not claim a measurement nobody gave', !/waist|neck/.test(tags.describe(partial)));
+
+    console.log('');
+    console.log('== schema 2: per-category fields ==');
+
+    // Every category/subtype round-trips its own fields and only its own.
+    const categoryCases = [
+        ['outerwear', '', { height: 178, chest: 96, waist: 81, hip: 98, shoulder: 45, sleeve: 64, arm: 32, neck: 38 }],
+        ['top', '', { height: 170, chest: 92, waist: 76, shoulder: 42, sleeve: 60, arm: 28, neck: 37 }],
+        ['bottom', 'trousers', { height: 175, waist: 80, hip: 96, thigh: 56, inseam: 80, outseam: 102 }],
+        ['bottom', 'skirt', { height: 165, waist: 66, hip: 90, skirtLength: 62 }],
+        ['dress', '', { height: 168, chest: 86, waist: 68, hip: 92, shoulder: 38, sleeve: 30, neck: 34 }],
+        ['suit', '', { height: 182, chest: 104, waist: 92, hip: 102, shoulder: 48, sleeve: 65, thigh: 60, inseam: 82, neck: 41 }],
+        ['shoes', '', { footLength: 27, footWidth: 10, shoeSize: 43 }],
+        ['accessory', 'hat', { head: 57 }],
+        ['accessory', 'belt', { waist: 84 }],
+        ['accessory', 'bag', { bagWidth: 30, bagHeight: 24, bagDepth: 12 }],
+        ['accessory', 'scarf', { scarfLength: 180, scarfWidth: 35 }],
+        ['accessory', 'necklace', { neck: 38 }],
+        ['accessory', 'bracelet', { wrist: 17 }],
+        ['accessory', 'other', { scarfLength: 50, scarfWidth: 20 }]
+    ];
+    for (const [category, subtype, values] of categoryCases) {
+        const sealed = tags.seal(Object.assign({ brandId: 42, category, subtype, size: 'M' }, values), KEY);
+        const opened = tags.open(sealed, KEY);
+        const same = Object.keys(values).every((k) => opened[k] === values[k]);
+        const onlyOwn = Object.keys(opened).every((k) =>
+            ['version', 'category', 'size', 'subtype', 'brandId'].includes(k) || values[k] !== undefined);
+        checkThat(`v2 ${subtype || category}: its fields round-trip, nothing else stored`,
+            same && onlyOwn && opened.category === category && (opened.subtype || '') === subtype,
+            JSON.stringify(opened));
+    }
+
+    // Unrelated measurements never reach the QR: a chest sent on a shoes tag is dropped.
+    const stray = tags.open(tags.seal(
+        { brandId: 42, category: 'shoes', size: 'one-size', footLength: 26, footWidth: 10, chest: 99, waist: 88 }, KEY), KEY);
+    checkThat('a chest sent on a shoes tag is not written into the QR', stray.chest === undefined && stray.waist === undefined);
+    check('and the shoes fields still made it', stray.footLength, 26);
+
+    // Schema 1 tags (already printed on photos) must keep opening.
+    const legacyBlob = (() => {
+        const crypto = require('crypto');
+        const payload = Buffer.alloc(16);
+        payload.writeUInt8(1, 0);
+        payload.writeUInt8(tags.CATEGORIES.indexOf('outerwear'), 1);
+        payload.writeUInt8(tags.SIZES.indexOf('L'), 2);
+        payload.writeUInt32LE(9174, 3);
+        [178, 96, 81, 98, 45, 64, 80, 56, 38].forEach((v, i) => payload.writeUInt8(v, 7 + i));
+        const nonce = crypto.randomBytes(12);
+        const cipher = crypto.createCipheriv('aes-256-gcm', KEY, nonce);
+        const body = Buffer.concat([cipher.update(payload), cipher.final()]);
+        return Buffer.concat([nonce, body, cipher.getAuthTag()]);
+    })();
+    const legacy = tags.open(legacyBlob, KEY);
+    check('a 44 byte schema-1 tag still opens', legacyBlob.length, 44);
+    check('it reports version 1', legacy.version, 1);
+    check('its measurements are intact', [legacy.height, legacy.chest, legacy.waist, legacy.neck], [178, 96, 81, 38]);
+    checkThat('a schema-1 tag can also be read from its QR text', (() => {
+        try { return tags.open(tags.fromQrText(tags.toQrText(legacyBlob)), KEY).version === 1; } catch (e) { return false; }
+    })());
 
     console.log('');
     console.log('== reading a tag off a photo, the way a buyer would ==');
@@ -301,7 +361,7 @@ async function main() {
     try { tags.open(tags.fromQrText(generic), Buffer.alloc(32, 3)); } catch (e) { openedWithForeignKey = true; }
     checkThat('the characters a generic scanner reads are useless without the key', openedWithForeignKey);
     check('and they are exactly one tag of ciphertext, nothing more',
-        tags.fromQrText(generic).length, tags.BLOB_BYTES);
+        tags.fromQrText(generic).length, blob.length);
 
     console.log('');
     console.log(`== ${passed} passed, ${failed} failed ==`);

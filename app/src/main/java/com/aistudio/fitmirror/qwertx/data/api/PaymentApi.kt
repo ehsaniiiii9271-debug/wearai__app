@@ -76,7 +76,7 @@ interface PaymentApi {
 
 data class WhoAmIResponse(val isAdmin: Boolean? = null, val error: String? = null)
 data class AdminCreditsRequest(val pack_id: String = "")
-data class AdminCreditsResponse(val success: Boolean? = null, val credits: Int? = null, val error: String? = null)
+data class AdminCreditsResponse(val success: Boolean? = null, val credits: Int? = null, val buyerCode: String? = null, val error: String? = null)
 
 data class SellerFollowRequest(val followed: Boolean = true)
 data class SellerFollowResponse(val success: Boolean? = null, val followedWearAi: Boolean? = null, val error: String? = null)
@@ -112,7 +112,9 @@ data class PaymentResponse(
 data class PaymentStatus(
     val status: String?,
     val paid: Boolean?,
-    val credited: Boolean?
+    val credited: Boolean?,
+    // Buyer renewal pack: the fresh code minted when the $7 order is settled.
+    val code: String? = null
 )
 
 data class GenerateCodesRequest(val count: Int = 30)

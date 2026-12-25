@@ -85,7 +85,7 @@ fun PaywallScreen(
     var showContent by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { showContent = true }
     LaunchedEffect(flowState) {
-        if (flowState is PaymentFlowState.Success) viewModel.loadSellerProfile()
+        if (flowState is PaymentFlowState.Success) { viewModel.loadSellerProfile(); viewModel.loadUserProfile() }
         if (flowState !is PaymentFlowState.WaitingForPayment) showManualGuide = false
     }
 
@@ -97,32 +97,35 @@ fun PaywallScreen(
                     Icon(Icons.Default.Star, contentDescription = "Star icon", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(32.dp))
                 }
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(text = stringResource(R.string.paywall_header), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary), textAlign = TextAlign.Center)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(text = stringResource(R.string.paywall_headline), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onBackground)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(text = stringResource(R.string.paywall_subheadline), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
+                if (selectedTabIndex == 1) {
+                    Text(text = stringResource(R.string.paywall_header), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary), textAlign = TextAlign.Center)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(text = stringResource(R.string.paywall_headline), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(text = stringResource(R.string.paywall_subheadline), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
+                } else {
+                    // After the 10 free try-ons nothing is offered for now -- no
+                    // pack, no price. Just the message.
+                    Text(text = stringResource(R.string.paywall_buyer_title), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(text = stringResource(R.string.paywall_buyer_nothing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
+                }
                 Spacer(modifier = Modifier.height(24.dp))
                 TabRow(selectedTabIndex = selectedTabIndex, containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.primary, indicator = { tabPositions -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(tabPositions[selectedTabIndex]), color = MaterialTheme.colorScheme.primary) }) {
                     Tab(selected = selectedTabIndex == 0, onClick = { selectedTabIndex = 0 }, text = { Text(stringResource(R.string.paywall_tab_buyer)) })
                     Tab(selected = selectedTabIndex == 1, onClick = { selectedTabIndex = 1 }, text = { Text(stringResource(R.string.paywall_tab_business)) })
                 }
                 Spacer(modifier = Modifier.height(24.dp))
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    val features = when (selectedTabIndex) {
-                        0 -> listOf(R.string.paywall_feature_unlimited_previews, R.string.paywall_feature_ultra_high_res, R.string.paywall_feature_priority_queue, R.string.paywall_feature_save_unlimited)
-                        1 -> listOf(R.string.paywall_feature_generate_codes, R.string.paywall_feature_bulk_apis, R.string.paywall_feature_account_manager, R.string.paywall_feature_custom_branding)
-                        else -> emptyList()
-                    }
-                    features.forEach { featureRes ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Box(modifier = Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).background(Brush.horizontalGradient(listOf(FashionPurple.copy(alpha = 0.12f), FashionPink.copy(alpha = 0.12f)))), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, contentDescription = "Check icon", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp)) }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(text = stringResource(featureRes), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onBackground)
+                if (selectedTabIndex == 1) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        listOf(R.string.paywall_feature_generate_codes, R.string.paywall_feature_bulk_apis, R.string.paywall_feature_account_manager, R.string.paywall_feature_custom_branding).forEach { featureRes ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Box(modifier = Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).background(Brush.horizontalGradient(listOf(FashionPurple.copy(alpha = 0.12f), FashionPink.copy(alpha = 0.12f)))), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, contentDescription = "Check icon", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp)) }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(text = stringResource(featureRes), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onBackground)
+                            }
                         }
                     }
-                }
-                if (selectedTabIndex == 1) {
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(text = stringResource(R.string.paywall_business_photo_plans), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.sp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), textAlign = TextAlign.Left)
                     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -130,9 +133,10 @@ fun PaywallScreen(
                             InternalPlanCard(titleRes = plan.titleRes, priceText = plan.priceText, captionRes = plan.captionRes, isSelected = selectedBusinessPlanIndex == index, hasBadge = plan.badgeText != null, badgeText = plan.badgeText ?: "", originalPriceText = plan.originalPriceText, onClick = { selectedBusinessPlanIndex = index })
                         }
                     }
-                    Spacer(modifier = Modifier.height(32.dp))
-                    when (val flow = flowState) {
-                        is PaymentFlowState.Creating -> {
+                }
+                Spacer(modifier = Modifier.height(32.dp))
+                if (selectedTabIndex == 1) when (val flow = flowState) {
+                    is PaymentFlowState.Creating -> {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = MaterialTheme.colorScheme.primary); Spacer(modifier = Modifier.height(8.dp)); Text(stringResource(R.string.creating_payment)) }
                         }
                         is PaymentFlowState.WaitingForPayment -> {
@@ -184,12 +188,23 @@ fun PaywallScreen(
                             }
                         }
                         is PaymentFlowState.Success -> {
-                            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), shape = RoundedCornerShape(20.dp)) {
-                                Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = "Success", tint = SuccessGreen, modifier = Modifier.size(64.dp))
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Text(stringResource(R.string.payment_confirmed), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                                    Spacer(modifier = Modifier.height(8.dp))
+                        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), shape = RoundedCornerShape(20.dp)) {
+                            Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = "Success", tint = SuccessGreen, modifier = Modifier.size(64.dp))
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(stringResource(R.string.payment_confirmed), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                if (selectedTabIndex == 0) {
+                                    if (!flow.code.isNullOrBlank()) {
+                                        Text(stringResource(R.string.paywall_buyer_code_label), textAlign = TextAlign.Center)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(text = flow.code!!, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp), color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                    Text(stringResource(R.string.paywall_buyer_added), textAlign = TextAlign.Center)
+                                    Spacer(modifier = Modifier.height(24.dp))
+                                    FashionGradientButton(text = stringResource(R.string.paywall_buyer_start), onClick = { paymentViewModel.reset(); onClose() }, modifier = Modifier.fillMaxWidth())
+                                } else {
                                     Text(stringResource(R.string.credits_added), textAlign = TextAlign.Center)
                                     Spacer(modifier = Modifier.height(24.dp))
                                     FashionGradientButton(text = stringResource(R.string.go_to_seller_dashboard), onClick = onNavigateToSellerDashboard, modifier = Modifier.fillMaxWidth())
@@ -198,28 +213,36 @@ fun PaywallScreen(
                                 }
                             }
                         }
-                        is PaymentFlowState.Error -> {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(text = flow.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center); Spacer(modifier = Modifier.height(16.dp)); Button(onClick = { paymentViewModel.reset() }) { Text(stringResource(R.string.try_again)) } }
-                        }
-                        else -> {
-                            val isLoggedIn = FirebaseAuth.getInstance().currentUser?.isAnonymous == false
-                            if (isLoggedIn) {
-                                FashionGradientButton(text = stringResource(R.string.paywall_buy_credits), loading = isLoadingPayment, onClick = {
+                    }
+                    is PaymentFlowState.Error -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(text = flow.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center); Spacer(modifier = Modifier.height(16.dp)); Button(onClick = { paymentViewModel.reset() }) { Text(stringResource(R.string.try_again)) } }
+                    }
+                    else -> {
+                        val isLoggedIn = FirebaseAuth.getInstance().currentUser?.isAnonymous == false
+                        if (isLoggedIn) {
+                            FashionGradientButton(text = stringResource(if (selectedTabIndex == 0) R.string.paywall_buyer_buy else R.string.paywall_buy_credits), loading = isLoadingPayment, onClick = {
+                                val uid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+                                if (selectedTabIndex == 0) {
+                                    paymentViewModel.createPayment(context, "7", "buyer_code_7", uid)
+                                } else {
                                     val plan = businessPlans[selectedBusinessPlanIndex]
                                     val amount = when (plan.id) { "pack_1" -> "20"; "pack_2" -> "40"; "pack_3" -> "70"; "pack_4" -> "120"; else -> "20" }
-                                    val uid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
                                     paymentViewModel.createPayment(context, amount, plan.id, uid)
-                                }, modifier = Modifier.fillMaxWidth())
-                            } else {
-                                FashionGradientButton(text = stringResource(R.string.paywall_login_to_buy), onClick = {
+                                }
+                            }, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            FashionGradientButton(text = stringResource(R.string.paywall_login_to_buy), onClick = {
+                                if (selectedTabIndex == 0) {
+                                    viewModel.preparePackPurchaseAfterLogin("buyer_code_7", "7")
+                                } else {
                                     val plan = businessPlans[selectedBusinessPlanIndex]
                                     val amount = when (plan.id) { "pack_1" -> "20"; "pack_2" -> "40"; "pack_3" -> "70"; "pack_4" -> "120"; else -> "20" }
                                     viewModel.preparePackPurchaseAfterLogin(plan.id, amount)
-                                    onNavigateToLogin()
-                                }, modifier = Modifier.fillMaxWidth())
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(stringResource(R.string.paywall_must_be_logged_in), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-                            }
+                                }
+                                onNavigateToLogin()
+                            }, modifier = Modifier.fillMaxWidth())
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(stringResource(R.string.paywall_must_be_logged_in), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                         }
                     }
                 }

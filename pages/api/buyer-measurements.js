@@ -1,6 +1,11 @@
 const { admin, verifyFirebaseRequest } = require('../../lib/supabase');
 
-const MEASUREMENT_KEYS = ['chest', 'waist', 'hip', 'height', 'arm', 'thigh', 'calf'];
+// Every field the per-category measurement tabs can send (cm; shoeSize is EU).
+const MEASUREMENT_KEYS = [
+    'height', 'chest', 'waist', 'hip', 'shoulder', 'arm', 'sleeve', 'thigh', 'inseam', 'outseam',
+    'skirtLength', 'torsoLength', 'footLength', 'footWidth', 'shoeSize', 'head', 'wrist', 'neck',
+    'scarfLength'
+];
 
 /**
  * Stores a buyer's body measurements.
@@ -21,8 +26,9 @@ module.exports = async (req, res) => {
             const rawValue = req.body?.body_measurements?.[key];
             if (rawValue === undefined || rawValue === null || rawValue === '') continue;
             const value = Number(rawValue);
-            // A chest of 20 cm or 300 cm is a typo, not a person.
-            if (!Number.isFinite(value) || value < 20 || value > 300) {
+            // A chest of 4 cm or 300 cm is a typo, not a person (a wrist is
+            // ~14-20 cm, a foot width ~9-12 cm, so the floor is 5).
+            if (!Number.isFinite(value) || value < 5 || value > 300) {
                 return res.status(400).json({ error: `Invalid ${key} measurement` });
             }
             measurements[key] = value;

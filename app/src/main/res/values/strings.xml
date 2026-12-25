@@ -61,6 +61,15 @@
     <string name="paywall_feature_custom_branding">Custom branding integration</string>
     <string name="paywall_business_photo_plans">Business Photo Plans</string>
     <string name="paywall_have_referral_code">Have a referral code?</string>
+    <string name="paywall_buyer_title">You\'ve used your 10 free try-ons</string>
+    <string name="paywall_buyer_sub">Get a new code and keep creating — 10 more try-ons.</string>
+    <string name="paywall_buyer_nothing">There is nothing to buy right now — check back soon.</string>
+    <string name="paywall_buyer_pack_title">1 new code</string>
+    <string name="paywall_buyer_pack_caption">10 more try-ons</string>
+    <string name="paywall_buyer_buy">BUY · $7</string>
+    <string name="paywall_buyer_code_label">Your new code:</string>
+    <string name="paywall_buyer_added">10 more try-ons added to your account.</string>
+    <string name="paywall_buyer_start">Start creating</string>
     <string name="paywall_enter_code">Enter Code</string>
     <string name="paywall_redeem">Redeem</string>
     <string name="paywall_not_now">NOT NOW, KEEP FREE ACCESS</string>

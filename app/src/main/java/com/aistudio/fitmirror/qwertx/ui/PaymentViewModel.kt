@@ -32,7 +32,7 @@ sealed class PaymentFlowState {
         val payCurrency: String,
         val priceAmount: String
     ) : PaymentFlowState()
-    object Success : PaymentFlowState()
+    data class Success(val code: String? = null) : PaymentFlowState()
     data class Error(val message: String) : PaymentFlowState()
 }
 
@@ -81,8 +81,14 @@ class PaymentViewModel : ViewModel() {
                         throw IllegalStateException(response.body()?.error ?: "Could not add admin credits.")
                     }
 
-                    _sellerPublicKey.value = SellerProvisioning.ensurePublicKey(uid, null)
-                    _flowState.value = PaymentFlowState.Success
+                    if (packId == "buyer_code_7") {
+                        // Buyer renewal pack: the server minted a fresh code and
+                        // added 10 try-ons. No seller profile, no public key.
+                        _flowState.value = PaymentFlowState.Success(code = response.body()?.buyerCode)
+                    } else {
+                        _sellerPublicKey.value = SellerProvisioning.ensurePublicKey(uid, null)
+                        _flowState.value = PaymentFlowState.Success()
+                    }
                 } catch (error: Exception) {
                     _flowState.value = PaymentFlowState.Error(error.localizedMessage ?: "Could not add admin credits.")
                 } finally {
@@ -131,7 +137,7 @@ class PaymentViewModel : ViewModel() {
                             payCurrency = body.pay_currency ?: payCurrency,
                             priceAmount = amount
                         )
-                        startPolling(orderId)
+                        startPolling(orderId, packId)
                     } else {
                         _flowState.value = PaymentFlowState.Error("Payment info not received")
                     }
@@ -148,7 +154,7 @@ class PaymentViewModel : ViewModel() {
         }
     }
 
-    private fun startPolling(orderId: String) {
+    private fun startPolling(orderId: String, packId: String = "") {
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch {
             val maxAttempts = 120
@@ -160,9 +166,16 @@ class PaymentViewModel : ViewModel() {
                     val resp = RetrofitClient.paymentApi.checkPayment(orderId)
                     if (resp.isSuccessful && resp.body() != null) {
                         if (resp.body()!!.paid == true) {
-                            val uid = FirebaseAuth.getInstance().currentUser?.uid
-                            _sellerPublicKey.value = uid?.let { SellerProvisioning.ensurePublicKey(it, orderId) }
-                            _flowState.value = PaymentFlowState.Success
+                            val body = resp.body()!!
+                            if (packId == "buyer_code_7") {
+                                // Buyer renewal pack: the fresh code comes back in
+                                // the payment status; no seller provisioning.
+                                _flowState.value = PaymentFlowState.Success(code = body.code)
+                            } else {
+                                val uid = FirebaseAuth.getInstance().currentUser?.uid
+                                _sellerPublicKey.value = uid?.let { SellerProvisioning.ensurePublicKey(it, orderId) }
+                                _flowState.value = PaymentFlowState.Success()
+                            }
                             return@launch
                         }
                     }

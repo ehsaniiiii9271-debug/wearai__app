@@ -85,10 +85,6 @@
     { id: 'pack_4', title: 'Pack 4: 120 Codes', price: '$120' }
   ];
 
-  // Buyer renewal pack: after the 10 free try-ons from a seller's code, the
-  // buyer buys ONE fresh code for $7 (never a seller's code, never the code
-  // they already used). Settled server-side in lib/buyer-code.js.
-  const BUYER_PACK = { id: 'buyer_code_7', price: '7' };
 
   // AdminHelper.getExpectedCreditsForPack
   const PACK_CREDITS = {
@@ -999,16 +995,23 @@
         // Numbers, not sentences. The server compares the body against the
         // measured garment and decides how tight the result has to look.
         prompt: tryOnPrompt({}),
-        bodyMeasurements: measurements || {}
+        bodyMeasurements: measurements || {},
+        // The garment categories the buyer is trying on (from the QR tags, or
+        // their own pick). The server re-checks every required field of these
+        // categories before it spends anything.
+        garmentCategories: buyerRequiredCats().map((c) => ({
+          category: c.category,
+          subtype: c.subtype || buyerSubtypeOf(c.category)
+        }))
       };
       const token = await idToken();
       const res = await postJSON('/api/tryon', body, token ? { Authorization: 'Bearer ' + token } : {});
 
       if (res && res.code === 'NO_CREDITS') {
         syncQuotaFromServer(0);
-        await alertBox('Out of free images', res.error || 'Redeem a new code to continue.');
-        S.paywallTab = 0;
-        navigate('paywall');
+        // For now nothing is offered after the 10 free try-ons -- no paywall,
+        // no packs. Just tell the buyer the free images are used up.
+        await alertBox('Free images used up', 'You have used your 10 free try-ons.');
         return;
       }
       if (res && res.code === 'AUTH_REQUIRED') {
@@ -1106,11 +1109,6 @@
         const res = await postJSON('/api/admin-add-test-credits', { pack_id: packId, amount },
           token ? { Authorization: 'Bearer ' + token } : {});
         if (!res || !res.success) throw new Error((res && res.error) || 'Could not add admin credits.');
-        if (packId === BUYER_PACK.id) {
-          S.payment = { state: 'success', code: res.buyerCode || null };
-          render();
-          return;
-        }
         if (S.sellerProfile && typeof res.credits === 'number') S.sellerProfile.credits = res.credits;
         await ensurePublicKey(null);
         S.payment = { state: 'success' };
@@ -1173,13 +1171,6 @@
         const res = await getJSON('/api/check-payment?order_id=' + encodeURIComponent(orderId));
         if (res && res.paid) {
           stopPoll();
-          // Buyer renewal pack: the server minted a fresh code and added 10
-          // try-ons. No seller profile, no public key — just show the code.
-          if (S.payment && S.payment.packId === BUYER_PACK.id) {
-            S.payment = { state: 'success', code: res.code || null };
-            render();
-            return;
-          }
           await ensurePublicKey(orderId);
           S.isSellerTestMode = false;
           S.isSellerPreview = false;
@@ -2059,22 +2050,215 @@
         : '<p class="body-3 center gold">Maximum ' + maxClothes + ' clothing photos added</p>');
   }
 
-  function measurementInputs(prefix) {
-    return ['height|Height', 'waist|Waist Circumference', 'arm|Arm Circumference', 'chest|Chest Circumference',
-      'thigh|Thigh Circumference', 'calf|Calf Circumference'].map((row) => {
-      const p = row.split('|');
-      return '<input class="input plain" id="' + prefix + '-' + p[0] + '" placeholder="' + p[1] + ' (cm)" inputmode="decimal" style="margin-bottom:12px">';
-    }).join('');
+  /* ------------------------------------------------------------------------ */
+  /* Buyer body measurements: per-category tabs, every field required          */
+  /* ------------------------------------------------------------------------ */
+
+  // The buyer's own measurements, by garment category (spec: a buyer trying on
+  // shoes is never asked for a chest). Every field shown is required before
+  // Generate unlocks, and the server re-checks the same list.
+  const BUYER_CAT_ORDER = ['outerwear', 'top', 'bottom', 'dress', 'suit', 'shoes', 'accessory'];
+  const BUYER_CAT_LABELS = {
+    outerwear: 'Coat / jacket', top: 'Top / shirt', bottom: 'Trousers / skirt', dress: 'Dress',
+    suit: 'Suit', shoes: 'Shoes', accessory: 'Accessory'
+  };
+  const BUYER_SUBTYPES = {
+    bottom: [['trousers', 'Trousers'], ['skirt', 'Skirt']],
+    accessory: [['hat', 'Hat / Cap'], ['belt', 'Belt'], ['bag', 'Bag'], ['scarf', 'Scarf'],
+      ['necklace', 'Necklace'], ['bracelet', 'Bracelet / Watch'], ['other', 'Other']]
+  };
+  const BUYER_CATEGORY_FIELDS = {
+    outerwear: ['height', 'chest', 'waist', 'hip', 'shoulder', 'arm', 'sleeve', 'neck'],
+    top: ['height', 'chest', 'waist', 'shoulder', 'arm', 'sleeve', 'neck'],
+    bottom: {
+      trousers: ['height', 'waist', 'hip', 'thigh', 'inseam', 'outseam'],
+      skirt: ['height', 'waist', 'hip', 'skirtLength']
+    },
+    dress: ['height', 'chest', 'waist', 'hip', 'shoulder', 'torsoLength', 'sleeve'],
+    suit: ['height', 'chest', 'waist', 'hip', 'shoulder', 'arm', 'sleeve', 'thigh', 'inseam', 'neck'],
+    shoes: ['footLength', 'footWidth'],
+    accessory: {
+      hat: ['head'], belt: ['waist'], bag: [], scarf: ['neck', 'scarfLength'],
+      necklace: ['neck'], bracelet: ['wrist'], other: []
+    }
+  };
+  const BUYER_FIELD_LABELS = {
+    height: 'Height', chest: 'Chest circumference', waist: 'Waist circumference', hip: 'Hip circumference',
+    shoulder: 'Shoulder width', arm: 'Upper arm circumference', sleeve: 'Sleeve length',
+    thigh: 'Thigh circumference', inseam: 'Inside leg', outseam: 'Outseam',
+    skirtLength: 'Skirt length', torsoLength: 'Bodice length',
+    footLength: 'Foot length', footWidth: 'Foot width',
+    head: 'Head circumference', wrist: 'Wrist circumference', neck: 'Neck circumference',
+    scarfLength: 'Scarf length'
+  };
+
+  function buyerSubtypeOf(category) {
+    const list = BUYER_SUBTYPES[category];
+    if (!list) return '';
+    const cur = S.buyerSubtype && S.buyerSubtype[category];
+    return (cur && list.some((o) => o[0] === cur)) ? cur : list[0][0];
   }
 
-  function readMeasurements(prefix) {
-    const out = {};
-    ['height', 'chest', 'waist', 'arm', 'thigh', 'calf'].forEach((k) => {
-      const el = $('#' + prefix + '-' + k);
-      const n = parseFloat((el && el.value) || '');
-      if (Number.isFinite(n)) out[k] = n;
+  function buyerFieldsFor(category, subtype) {
+    const spec = BUYER_CATEGORY_FIELDS[category];
+    if (!spec) return [];
+    if (Array.isArray(spec)) return spec;
+    return spec[subtype || buyerSubtypeOf(category)] || [];
+  }
+
+  function buyerMeasureKey() {
+    return 'buyer_measurements_' + ((S.user && S.user.uid) || 'anon');
+  }
+  function loadBuyerMeasurements() {
+    if (S.buyerMeasurements && Object.keys(S.buyerMeasurements).length) return;
+    try {
+      const raw = store.get(buyerMeasureKey(), '{}');
+      const parsed = JSON.parse(raw || '{}');
+      S.buyerMeasurements = (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (e) { S.buyerMeasurements = {}; }
+  }
+  function persistBuyerMeasurements() {
+    try { store.set(buyerMeasureKey(), JSON.stringify(S.buyerMeasurements || {})); } catch (e) {}
+  }
+
+  // Categories detected from the QR tags on the uploaded garment photos.
+  function buyerDetectedCats() {
+    const out = [];
+    (S.clothes || []).forEach((_, i) => {
+      const entry = S.garmentTags && S.garmentTags[i];
+      const t = entry && entry.tag;
+      if (!t || !t.category || !BUYER_CAT_ORDER.includes(t.category)) return;
+      const subtype = t.subtype || '';
+      const key = t.category + '|' + subtype;
+      if (!out.some((c) => c.key === key)) out.push({ key, category: t.category, subtype });
     });
     return out;
+  }
+
+  // What the buyer must fill in: every detected garment category, or -- when no
+  // tag could be read -- the category they picked on the tabs themselves.
+  function buyerRequiredCats() {
+    const detected = buyerDetectedCats();
+    if (detected.length) return detected;
+    const cat = BUYER_CAT_ORDER.includes(S.buyerTab) ? S.buyerTab : 'outerwear';
+    return [{ key: cat + '|' + buyerSubtypeOf(cat), category: cat, subtype: buyerSubtypeOf(cat) }];
+  }
+
+  function buyerMissingMeasurements() {
+    const missing = [];
+    buyerRequiredCats().forEach((c) => {
+      buyerFieldsFor(c.category, c.subtype || buyerSubtypeOf(c.category)).forEach((f) => {
+        const v = Number(S.buyerMeasurements && S.buyerMeasurements[f]);
+        if (!(v > 0)) missing.push({ field: f, category: c.category, label: BUYER_FIELD_LABELS[f] || f });
+      });
+    });
+    return missing;
+  }
+
+  function buyerMeasurementsCardHtml() {
+    loadBuyerMeasurements();
+    const detected = buyerDetectedCats();
+    const manual = !detected.length;
+    const tabCats = manual ? BUYER_CAT_ORDER : detected.map((d) => d.category);
+    if (!tabCats.includes(S.buyerTab)) S.buyerTab = tabCats[0];
+    const active = S.buyerTab;
+    const sub = buyerSubtypeOf(active);
+    const fields = buyerFieldsFor(active, sub);
+    const missing = buyerMissingMeasurements();
+    const subList = BUYER_SUBTYPES[active];
+    const hasInputs = fields.length > 0;
+
+    return '<div style="margin-top:12px">' +
+      (manual
+        ? '<p class="body-3 muted" style="margin:0 0 8px">No size tag was found on your garment photo. Pick the garment type, then enter your measurements for it.</p>'
+        : '<p class="body-3" style="margin:0 0 8px">Detected from your garment: <strong>' +
+          detected.map((d) => esc(BUYER_CAT_LABELS[d.category] || d.category)).join(', ') + '</strong></p>') +
+      '<div class="tabs" style="margin:0 0 12px;flex-wrap:wrap;gap:4px">' +
+      tabCats.map((cat) =>
+        '<button class="tab" data-btab="' + cat + '" aria-selected="' + (cat === active) + '">' +
+        esc(BUYER_CAT_LABELS[cat] || cat) + '</button>').join('') +
+      '</div>' +
+      (subList
+        ? '<select class="select full" id="bm-subtype" style="margin-bottom:12px">' +
+          subList.map((o) => '<option value="' + o[0] + '"' + (o[0] === sub ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') +
+          '</select>'
+        : '') +
+      (hasInputs
+        ? fields.map((f) => {
+            const v = S.buyerMeasurements && S.buyerMeasurements[f];
+            return '<div class="row between" style="align-items:center;margin-bottom:10px">' +
+              '<span class="body-2" style="flex:1">' + esc(BUYER_FIELD_LABELS[f] || f) + ' (cm)</span>' +
+              '<input class="input plain" id="bm-' + f + '" data-bm="' + f + '" inputmode="decimal" placeholder="cm"' +
+              ' value="' + (v ? esc(String(v)) : '') + '" style="width:104px;text-align:center">' +
+              '</div>';
+          }).join('')
+        : '<p class="body-3 muted" style="margin:0">No body measurements are needed for this item.</p>') +
+      '<p class="body-3 center" id="bm-status" style="margin:6px 0 0">' +
+      (missing.length
+        ? 'Required: ' + esc(missing.map((m) => m.label).join(', '))
+        : (hasInputs ? 'All required measurements are filled in.' : '')) +
+      '</p>' +
+      '</div>';
+  }
+
+  function refreshBuyerGate() {
+    const btn = $('#at-generate');
+    const status = $('#bm-status');
+    const missing = buyerMissingMeasurements();
+    if (btn) btn.disabled = !(S.photo && S.clothes.length && !missing.length);
+    if (status) {
+      if (!missing.length) {
+        status.className = 'body-3 center success';
+        status.textContent = 'All required measurements are filled in.';
+      } else {
+        status.className = 'body-3 center error';
+        status.textContent = 'Required: ' + missing.map((m) => m.label).join(', ');
+      }
+    }
+  }
+
+  function bindBuyerMeasurements() {
+    $$('[data-btab]', appEl).forEach((t) => {
+      t.onclick = () => { S.buyerTab = t.dataset.btab; Views.ai_try_on(); };
+    });
+    const subSel = $('#bm-subtype');
+    if (subSel) subSel.onchange = () => {
+      S.buyerSubtype = S.buyerSubtype || {};
+      S.buyerSubtype[S.buyerTab] = subSel.value;
+      Views.ai_try_on();
+    };
+    $$('[data-bm]', appEl).forEach((inp) => {
+      inp.oninput = () => {
+        const f = inp.dataset.bm;
+        const v = parseFloat(inp.value);
+        S.buyerMeasurements = S.buyerMeasurements || {};
+        if (Number.isFinite(v) && v > 0) S.buyerMeasurements[f] = v; else delete S.buyerMeasurements[f];
+        persistBuyerMeasurements();
+        refreshBuyerGate();
+      };
+    });
+  }
+
+  // Reads a WearAI QR tag off each clothing photo (server-side, the key never
+  // reaches the browser) so the measurement tabs match the garments.
+  async function detectGarmentTags() {
+    const list = S.clothes || [];
+    S.garmentTags = S.garmentTags || [];
+    let changed = false;
+    for (let i = 0; i < list.length; i++) {
+      const entry = S.garmentTags[i];
+      if (entry && entry.src === list[i]) continue;
+      let tag = null;
+      try {
+        const token = await idToken();
+        const res = await postJSON('/api/garment-tag-read', { image: list[i] }, token ? { Authorization: 'Bearer ' + token } : {});
+        tag = (res && res.tag) || null;
+      } catch (e) { tag = null; }
+      S.garmentTags[i] = { src: list[i], tag };
+      changed = true;
+    }
+    if (S.garmentTags.length > list.length) { S.garmentTags = S.garmentTags.slice(0, list.length); changed = true; }
+    if (changed && S.route === 'ai_try_on') Views.ai_try_on();
   }
 
   function bindPhotoSlot(onChange) {
@@ -2325,16 +2509,17 @@
       clothesSlotHtml(maxClothes) +
       '</div>' +
 
-      // The garment is measured on the server from whichever known-size object
-      // happens to be in the photo. Nothing to ask the buyer, nothing to press.
+      // Per-category body measurements. The tabs follow the QR tags on the
+      // garment photos (or the buyer's own pick when no tag was found), and
+      // every field of the required categories must be filled before Generate.
       '<div class="card" style="margin-top:20px">' +
-      '<div class="row between"><p class="title-md" style="margin:0">Optional Body Measurements</p>' +
+      '<div class="row between"><p class="title-md" style="margin:0">Body Measurements</p>' +
       '<button class="icon-btn ghost" id="at-measure-help" aria-label="Help">&#10067;</button></div>' +
-      '<div style="margin-top:16px">' + measurementInputs('at') + '</div>' +
+      buyerMeasurementsCardHtml() +
       '</div>' +
 
       '<div style="height:24px"></div>' +
-      '<button class="btn full" id="at-generate"' + (S.photo && S.clothes.length ? '' : ' disabled') + '>&#127912; Generate Try-On</button>' +
+      '<button class="btn full" id="at-generate"' + (S.photo && S.clothes.length && !buyerMissingMeasurements().length ? '' : ' disabled') + '>&#127912; Generate Try-On</button>' +
       (S.result ? '<div class="card" style="margin-top:24px;padding:0;overflow:hidden"><img src="' + S.result + '" style="width:100%;display:block" alt="Result"></div>' : '') +
       '<p class="tiny muted center" style="margin:16px 0 0">&#128161; Tip: For best results, use clear, well-lit photos</p>' +
       '</div></div>'
@@ -2342,17 +2527,23 @@
 
     const repaint = () => Views.ai_try_on();
     bindPhotoSlot(repaint);
-    bindClothesSlot(maxClothes, repaint);
+    bindClothesSlot(maxClothes, () => { Views.ai_try_on(); detectGarmentTags(); });
+    bindBuyerMeasurements();
     $('#at-measure-help').onclick = () => alertBox('Important',
       'These are your own body measurements, typed in. They are not detected from the photo -- ' +
-      'the AI only uses the numbers you enter here. Filling them in is what lets the result show a ' +
-      'garment as genuinely too tight or too loose.');
+      'the AI only uses the numbers you enter here. Every field of the garment type you are ' +
+      'trying on is required: that is what lets the result show a garment as genuinely too tight ' +
+      'or too loose.');
 
     $('#at-generate').onclick = async () => {
-      const measurements = readMeasurements('at');
+      const missing = buyerMissingMeasurements();
+      if (missing.length) { toast('Please fill in the required measurements first.', 'err'); return; }
+      const measurements = Object.assign({}, S.buyerMeasurements || {});
+      persistBuyerMeasurements();
       if (Object.keys(measurements).length) await saveBuyerMeasurements(measurements);
       await generateTryOn(measurements);
     };
+    if (S.clothes && S.clothes.length) detectGarmentTags();
   };
 
   /* ------------------------------------------------------------------ Try-on steps */
@@ -2363,19 +2554,21 @@
       '<p class="body-2 center">Upload a portrait of yourself. Avoid loose-fitting clothes or complex patterns for the best styling results.</p>' +
       '<div style="margin-top:24px">' + photoSlotHtml() + '</div>' +
       '<div class="card" style="margin-top:20px">' +
-      '<div class="row between"><p class="title-md" style="margin:0">Optional Body Measurements</p>' +
+      '<div class="row between"><p class="title-md" style="margin:0">Body Measurements</p>' +
       '<button class="icon-btn ghost" id="s1-help" aria-label="Help">&#10067;</button></div>' +
-      '<div style="margin-top:16px">' + measurementInputs('s1') + '</div>' +
+      buyerMeasurementsCardHtml() +
       '</div>' +
       '<div style="height:24px"></div>' +
       '<button class="btn full" id="s1-next"' + (S.photo ? '' : ' disabled') + '>NEXT</button>' +
       '</div></div>'
     );
     bindPhotoSlot(() => Views.tryon_step1());
+    bindBuyerMeasurements();
     $('#s1-help').onclick = () => alertBox('Important',
-      'AI uses the AA battery (50.5 mm) or 30 cm ruler (300 mm) size to detect your body measurements. However, in the photo you upload, some parts may be covered by your current clothing, and AI may not be able to detect the size. Filling these optional fields helps you choose more accurately.');
+      'AI uses the AA battery (50.5 mm) or 30 cm ruler (300 mm) size to detect your body measurements. However, in the photo you upload, some parts may be covered by your current clothing, and AI may not be able to detect the size. Filling these required fields helps you choose more accurately.');
     $('#s1-next').onclick = async () => {
-      const measurements = readMeasurements('s1');
+      const measurements = Object.assign({}, S.buyerMeasurements || {});
+      persistBuyerMeasurements();
       if (Object.keys(measurements).length) await saveBuyerMeasurements(measurements);
       navigate(S.clothes.length ? 'processing' : 'tryon_step2');
     };
@@ -2455,20 +2648,11 @@
         : flow.state === 'waiting'
           ? payWaitingHtml(flow)
           : flow.state === 'success'
-            ? (isBuyer
-              ? '<div class="pay-panel"><p style="font-size:48px;margin:0">&#9989;</p>' +
-                '<p class="title-md" style="margin:8px 0">&#9989; Payment Confirmed!</p>' +
-                (flow.code
-                  ? '<p class="body-3" style="margin:0 0 4px">Your new code:</p>' +
-                    '<p class="title-md gold" style="letter-spacing:2px;margin:0 0 10px">' + esc(flow.code) + '</p>'
-                  : '') +
-                '<p class="body-3" style="margin:0">10 more try-ons added to your account.</p>' +
-                '<button class="btn full sm" id="pw-pay-create" style="margin-top:16px;text-transform:none;letter-spacing:0">Start creating</button></div>'
-              : '<div class="pay-panel"><p style="font-size:48px;margin:0">&#9989;</p>' +
-                '<p class="title-md" style="margin:8px 0">&#9989; Payment Confirmed!</p>' +
-                '<p class="body-3" style="margin:0">Credits added to your account.</p>' +
-                '<button class="btn full sm" id="pw-pay-dashboard" style="margin-top:16px;text-transform:none;letter-spacing:0">Go to Seller Dashboard</button>' +
-                '<button class="text-btn plain" id="pw-pay-ok">Close</button></div>')
+            ? '<div class="pay-panel"><p style="font-size:48px;margin:0">&#9989;</p>' +
+              '<p class="title-md" style="margin:8px 0">&#9989; Payment Confirmed!</p>' +
+              '<p class="body-3" style="margin:0">Credits added to your account.</p>' +
+              '<button class="btn full sm" id="pw-pay-dashboard" style="margin-top:16px;text-transform:none;letter-spacing:0">Go to Seller Dashboard</button>' +
+              '<button class="text-btn plain" id="pw-pay-ok">Close</button></div>'
             : flow.state === 'error'
               ? '<div class="center"><p class="error body-3">' + esc(flow.message) + '</p>' +
                 '<button class="btn sm flat" id="pw-pay-retry" style="margin-top:8px;text-transform:none;letter-spacing:0">Try Again</button></div>'
@@ -2488,14 +2672,7 @@
     const buyerBody =
       '<div style="width:64px;height:64px;border-radius:18px;margin:0 auto;background:rgba(212,175,55,.15);display:grid;place-items:center;font-size:30px;color:var(--primary)">&#11088;</div>' +
       '<h1 class="headline center" style="margin-top:16px">You\'ve used your 10 free try-ons</h1>' +
-      '<p class="body-2 center" style="margin-top:12px">Get a new code and keep creating &mdash; 10 more try-ons.</p>' +
-      '<div class="stack" style="margin-top:24px">' +
-      '<div class="plan" data-selected="true">' +
-      '<div class="grow"><div class="body-2 bold">1 new code</div>' +
-      '<div class="body-3">10 more try-ons</div>' +
-      '<div style="font-size:20px;font-weight:800">$7</div></div><div class="radio"></div></div>' +
-      '</div>' +
-      '<div style="height:20px"></div>' + paymentPanel +
+      '<p class="body-2 center" style="margin-top:12px">There is nothing to buy right now &mdash; check back soon.</p>' +
       '<div style="height:16px"></div>' + redeemCard;
 
     const businessBody =
@@ -2537,14 +2714,10 @@
       Views.paywall();
     };
     const buy = $('#pw-buy');
-    if (buy) buy.onclick = () => (isBuyer
-      ? createPayment(BUYER_PACK.price, BUYER_PACK.id)
-      : createPayment(plan.price.replace('$', ''), plan.id));
+    if (buy) buy.onclick = () => createPayment(plan.price.replace('$', ''), plan.id);
     const login = $('#pw-login');
     if (login) login.onclick = () => {
-      S.pendingPack = isBuyer
-        ? { packId: BUYER_PACK.id, amount: BUYER_PACK.price }
-        : { packId: plan.id, amount: plan.price.replace('$', '') };
+      S.pendingPack = { packId: plan.id, amount: plan.price.replace('$', '') };
       navigate('login');
     };
     const ok = $('#pw-pay-ok'); if (ok) ok.onclick = resetPayment;
@@ -2567,30 +2740,74 @@
   ];
   const TAG_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'one-size'];
 
-  // The measurements the tag carries. Height first, because it frames the rest.
-  const TAG_FIELDS = [
-    ['height', 'Model height'], ['chest', 'Chest'], ['waist', 'Waist'], ['hip', 'Hip'],
-    ['shoulder', 'Shoulder width'], ['sleeve', 'Sleeve length'], ['inseam', 'Inside leg'],
-    ['thigh', 'Thigh'], ['neck', 'Neck']
-  ];
+  // Mirrors lib/garment-tag.js. Every measurement the tag can carry, with the
+  // label the seller sees. Values are whole centimetres (shoe size is the EU
+  // number). Only the fields of the chosen category/subtype are ever shown.
+  const TAG_FIELD_LABELS = {
+    height: 'Model height', chest: 'Chest', waist: 'Waist', hip: 'Hip', shoulder: 'Shoulder width',
+    sleeve: 'Sleeve length', inseam: 'Inside leg', thigh: 'Thigh', neck: 'Neck',
+    arm: 'Upper arm circumference', outseam: 'Outseam', skirtLength: 'Skirt length',
+    footLength: 'Foot length', footWidth: 'Foot width', shoeSize: 'Shoe size (EU)',
+    head: 'Head circumference', wrist: 'Wrist circumference',
+    bagWidth: 'Bag width', bagHeight: 'Bag height', bagDepth: 'Bag depth',
+    scarfLength: 'Length', scarfWidth: 'Width', torsoLength: 'Bodice length'
+  };
 
-  function tagFieldHtml() {
-    return TAG_FIELDS.map((f) =>
+  // Sub-choices for the two categories that need them (same order as the lib).
+  const TAG_SUBTYPES = {
+    bottom: [['trousers', 'Trousers'], ['skirt', 'Skirt']],
+    accessory: [['hat', 'Hat / Cap'], ['belt', 'Belt'], ['bag', 'Bag'], ['scarf', 'Scarf'],
+      ['necklace', 'Necklace'], ['bracelet', 'Bracelet / Watch'], ['other', 'Other']]
+  };
+
+  const TAG_CATEGORY_FIELDS = {
+    outerwear: ['height', 'chest', 'waist', 'hip', 'shoulder', 'sleeve', 'arm', 'neck'],
+    top: ['height', 'chest', 'waist', 'shoulder', 'sleeve', 'arm', 'neck'],
+    bottom: {
+      trousers: ['height', 'waist', 'hip', 'thigh', 'inseam', 'outseam'],
+      skirt: ['height', 'waist', 'hip', 'skirtLength']
+    },
+    dress: ['height', 'chest', 'waist', 'hip', 'shoulder', 'sleeve', 'neck'],
+    suit: ['height', 'chest', 'waist', 'hip', 'shoulder', 'sleeve', 'thigh', 'inseam', 'neck'],
+    shoes: ['footLength', 'footWidth', 'shoeSize'],
+    accessory: {
+      hat: ['head'], belt: ['waist'], bag: ['bagWidth', 'bagHeight', 'bagDepth'],
+      scarf: ['scarfLength', 'scarfWidth'], necklace: ['neck'], bracelet: ['wrist'],
+      other: ['scarfLength', 'scarfWidth']
+    }
+  };
+
+  function tagSubtypeOf(category) {
+    const list = TAG_SUBTYPES[category];
+    if (!list) return '';
+    return (S.gtSubtype && list.some((o) => o[0] === S.gtSubtype)) ? S.gtSubtype : list[0][0];
+  }
+
+  function tagFieldsFor(category, subtype) {
+    const spec = TAG_CATEGORY_FIELDS[category];
+    if (!spec) return [];
+    if (Array.isArray(spec)) return spec;
+    return spec[subtype] || spec[Object.keys(spec)[0]] || [];
+  }
+
+  function tagFieldHtml(fields) {
+    return fields.map((name) =>
       '<div class="row between" style="align-items:center;margin-bottom:10px">' +
-      '<span class="body-2" style="flex:1">' + esc(f[1]) + '</span>' +
-      '<input class="input plain" id="gt-' + f[0] + '" inputmode="decimal" placeholder="cm"' +
+      '<span class="body-2" style="flex:1">' + esc(TAG_FIELD_LABELS[name] || name) + '</span>' +
+      '<input class="input plain" id="gt-' + name + '" inputmode="decimal" placeholder="' +
+      (name === 'shoeSize' ? 'EU' : 'cm') + '"' +
       ' style="width:104px;text-align:center">' +
       '</div>').join('');
   }
 
-  function readTagFields() {
+  function readTagFields(fields) {
     const out = {};
-    TAG_FIELDS.forEach((f) => {
-      const el = $('#gt-' + f[0]);
+    (fields || []).forEach((name) => {
+      const el = $('#gt-' + name);
       const raw = ((el && el.value) || '').trim();
       if (!raw) return; // blank means "not measured", not zero
       const n = parseFloat(raw);
-      if (Number.isFinite(n) && n > 0) out[f[0]] = n;
+      if (Number.isFinite(n) && n > 0) out[name] = n;
     });
     return out;
   }
@@ -2624,12 +2841,14 @@
       '<select class="select" id="gt-size" style="max-width:132px">' +
       TAG_SIZES.map((s) => '<option' + (S.gtSize === s ? ' selected' : '') + '>' + s + '</option>').join('') +
       '</select>' +
-      '</div></div>' +
+      '</div>' +
+      '<select class="select full" id="gt-subtype" style="margin-top:10px;display:none"></select>' +
+      '</div>' +
 
       '<div class="card" style="margin-top:12px">' +
       '<p class="body-2 bold" style="margin:0 0 4px">3. The model</p>' +
-      '<p class="body-3 muted" style="margin:0 0 12px">Fill in what you know. Anything you leave blank is simply not recorded.</p>' +
-      tagFieldHtml() +
+      '<p class="body-3 muted" style="margin:0 0 12px">Only the measurements for the garment type you chose. Anything you leave blank is simply not recorded.</p>' +
+      '<div id="gt-fields"></div>' +
       '</div>' +
 
       '<button class="btn full" id="gt-create" style="margin-top:16px">ADD TAG TO PHOTO</button>' +
@@ -2639,13 +2858,47 @@
       '</div></div>'
     );
 
-    // Anything the seller typed before navigating away comes back.
-    if (S.gtValues) {
-      Object.keys(S.gtValues).forEach((k) => {
-        const el = $('#gt-' + k);
-        if (el) el.value = S.gtValues[k];
-      });
-    }
+    // Per-category field sets. Values are kept per category+subtype so switching
+    // the category never carries a chest into a shoes tag (or back).
+    S.gtValues = S.gtValues || {};
+    S.gtCategory = S.gtCategory || 'outerwear';
+    const gtCatSel = $('#gt-category');
+    const gtSubSel = $('#gt-subtype');
+    const gtFieldsBox = $('#gt-fields');
+    const gtKey = () => S.gtCategory + '|' + tagSubtypeOf(S.gtCategory);
+
+    const gtSnapshot = () => {
+      if (!gtFieldsBox) return;
+      const f = tagFieldsFor(S.gtCategory, tagSubtypeOf(S.gtCategory));
+      S.gtValues[gtKey()] = readTagFields(f);
+    };
+    const gtPaintFields = () => {
+      const sub = tagSubtypeOf(S.gtCategory);
+      const fields = tagFieldsFor(S.gtCategory, sub);
+      gtFieldsBox.innerHTML = tagFieldHtml(fields);
+      const vals = S.gtValues[gtKey()] || {};
+      fields.forEach((name) => { const el = $('#gt-' + name); if (el && vals[name] !== undefined) el.value = vals[name]; });
+      const subList = TAG_SUBTYPES[S.gtCategory];
+      if (subList) {
+        gtSubSel.style.display = '';
+        gtSubSel.innerHTML = subList.map((o) => '<option value="' + o[0] + '"' + (o[0] === sub ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+      } else {
+        gtSubSel.style.display = 'none';
+        gtSubSel.innerHTML = '';
+      }
+    };
+    gtCatSel.onchange = () => {
+      gtSnapshot();
+      S.gtCategory = gtCatSel.value;
+      S.gtSubtype = tagSubtypeOf(S.gtCategory);
+      gtPaintFields();
+    };
+    gtSubSel.onchange = () => {
+      gtSnapshot();
+      S.gtSubtype = gtSubSel.value;
+      gtPaintFields();
+    };
+    gtPaintFields();
 
     const paintPhoto = () => {
       $('#gt-preview').innerHTML = S.gtPhoto
@@ -2667,10 +2920,12 @@
 
     $('#gt-create').onclick = async () => {
       const status = $('#gt-status');
-      const measurements = readTagFields();
-      S.gtValues = measurements;
       S.gtCategory = $('#gt-category').value;
+      S.gtSubtype = tagSubtypeOf(S.gtCategory);
       S.gtSize = $('#gt-size').value;
+      const tagFields = tagFieldsFor(S.gtCategory, S.gtSubtype);
+      const measurements = readTagFields(tagFields);
+      S.gtValues[gtKey()] = measurements;
 
       if (!Object.keys(measurements).length) {
         status.className = 'body-3 center error';
@@ -2691,7 +2946,7 @@
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
           body: JSON.stringify({
             image: image ? 'data:image/jpeg;base64,' + image : undefined,
-            tag: Object.assign({ category: S.gtCategory, size: S.gtSize }, measurements)
+            tag: Object.assign({ category: S.gtCategory, subtype: S.gtSubtype || undefined, size: S.gtSize }, measurements)
           })
         });
         if (!res.ok) {
@@ -2736,7 +2991,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
         body: JSON.stringify({
-          tag: Object.assign({ category: S.gtCategory, size: S.gtSize }, S.gtValues || {})
+          tag: Object.assign({ category: S.gtCategory, subtype: S.gtSubtype || undefined, size: S.gtSize }, S.gtValues[gtKey()] || {})
         })
       });
       if (!res.ok) {
